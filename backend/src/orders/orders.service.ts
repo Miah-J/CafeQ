@@ -15,9 +15,8 @@ import { Dish } from '../menus/entities/dish.entity';
 import { Payment } from '../payments/entities/payment.entity';
 import { PublicUser, UsersService } from '../users/users.service';
 import { canReadOrder } from './order-access';
-import { ReferenceService } from './reference.service';
 import { PaymentsService } from '../payments/payments.service';
-import { KitchenService } from '../kitchen/kitchen.service';
+import { SettlementService } from '../payments/settlement.service';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 
 @Injectable()
@@ -34,10 +33,10 @@ export class OrdersService {
     private readonly dataSource: DataSource,
     private readonly menusService: MenusService,
     private readonly usersService: UsersService,
-    private readonly referenceService: ReferenceService,
     @Inject(forwardRef(() => PaymentsService))
     private readonly paymentsService: PaymentsService,
-    private readonly kitchenService: KitchenService,
+    @Inject(forwardRef(() => SettlementService))
+    private readonly settlement: SettlementService,
     private readonly loyaltyService: LoyaltyService,
   ) {}
 
@@ -192,6 +191,10 @@ export class OrdersService {
     await queryRunner.startTransaction();
 
     const reservedPortions: Array<{ dishId: string; quantity: number }> = [];
+    let savedOrder: Order;
+    let confirmed: Awaited<
+      ReturnType<SettlementService['confirmOrder']>
+    > | null = null;
 
     try {
       let totalAmount = 0;
@@ -200,7 +203,7 @@ export class OrdersService {
       const dbOrder = new Order();
       dbOrder.userId = studentUserId;
       dbOrder.placedBy = cashierId;
-      dbOrder.status = dto.paymentMethod === 'CASH' ? 'CONFIRMED' : 'PENDING';
+      dbOrder.status = 'PENDING';
       dbOrder.totalAmount = 0;
 
       for (const item of dto.items) {
@@ -241,7 +244,7 @@ export class OrdersService {
       dbOrder.totalAmount = totalAmount;
       dbOrder.items = orderItemsToSave;
 
-      const savedOrder = await queryRunner.manager.save(Order, dbOrder);
+      savedOrder = await queryRunner.manager.save(Order, dbOrder);
 
       if (dto.paymentMethod === 'CASH') {
         // Record CASH payment as COMPLETED immediately
@@ -251,54 +254,16 @@ export class OrdersService {
         payment.amount = totalAmount;
         payment.method = 'CASH';
         payment.status = 'COMPLETED';
-        payment.transactionReference = `CASH_${Date.now()}`;
+        payment.kind = 'ORDER';
         await queryRunner.manager.save(Payment, payment);
+        confirmed = await this.settlement.confirmOrder(
+          queryRunner.manager,
+          savedOrder,
+        );
+        savedOrder.status = 'CONFIRMED';
       }
 
       await queryRunner.commitTransaction();
-
-      if (savedOrder.items) {
-        savedOrder.items.forEach((item) => {
-          delete (item as Partial<OrderItem>).order;
-        });
-      }
-
-      // Post-commit actions for CASH: generate reference + SMS
-      if (dto.paymentMethod === 'CASH') {
-        const ref = await this.referenceService.generateReference(
-          savedOrder.id,
-        );
-        if (studentUserId) {
-          void this.referenceService.sendPaymentConfirmationSms(
-            savedOrder.id,
-            ref.referenceCode,
-          );
-        }
-
-        // Trigger kitchen updates
-        if (savedOrder.items) {
-          for (const item of savedOrder.items) {
-            void this.kitchenService.triggerDishUpdate(item.dishId);
-          }
-        }
-
-        return {
-          order: savedOrder,
-          referenceCode: ref.referenceCode,
-          paymentStatus: 'SUCCESS',
-        };
-      }
-
-      // MPESA: trigger STK push to the student's phone
-      if (dto.paymentMethod === 'MPESA' && studentUserId) {
-        await this.paymentsService.triggerStkPush(savedOrder.id, studentUserId);
-        return {
-          order: savedOrder,
-          paymentStatus: 'PENDING',
-        };
-      }
-
-      return { order: savedOrder, paymentStatus: 'SUCCESS' };
     } catch (err) {
       await queryRunner.rollbackTransaction();
 
@@ -310,6 +275,24 @@ export class OrdersService {
     } finally {
       await queryRunner.release();
     }
+
+    savedOrder.items.forEach((item) => {
+      delete (item as Partial<OrderItem>).order;
+    });
+
+    if (confirmed) {
+      confirmed.afterCommit();
+      return {
+        order: savedOrder,
+        referenceCode: confirmed.referenceCode,
+        paymentStatus: 'SUCCESS',
+      };
+    }
+
+    // The order is saved by now. If the prompt cannot be sent, the payment
+    // service fails the order and releases its portions.
+    await this.paymentsService.triggerStkPush(savedOrder.id, studentUserId!);
+    return { order: savedOrder, paymentStatus: 'PENDING' };
   }
 
   async getOrderForUser(orderId: string, user: PublicUser): Promise<Order> {

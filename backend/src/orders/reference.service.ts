@@ -1,11 +1,20 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { ReferenceNumber } from './entities/reference-number.entity';
 import { Order } from './entities/order.entity';
 import { UsersService } from '../users/users.service';
 import { SmsService } from '../auth/sms.service';
-import * as crypto from 'crypto';
+import { randomInt } from 'crypto';
+
+const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+function randomCode(): string {
+  return Array.from(
+    { length: 6 },
+    () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)],
+  ).join('');
+}
 
 @Injectable()
 export class ReferenceService {
@@ -20,45 +29,24 @@ export class ReferenceService {
     private readonly smsService: SmsService,
   ) {}
 
-  async generateReference(orderId: string): Promise<ReferenceNumber> {
-    // Idempotency: check if a reference already exists for this order
-    const existing = await this.referenceRepository.findOne({
-      where: { orderId },
-    });
-    if (existing) {
-      return existing;
+  /** Gives the order its collection code; asking again returns the same one. */
+  async generateReference(
+    orderId: string,
+    manager: EntityManager,
+  ): Promise<ReferenceNumber> {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const existing = await manager.findOneBy(ReferenceNumber, { orderId });
+      if (existing) return existing;
+      // Skips the insert if the code is taken, then tries another one.
+      await manager
+        .createQueryBuilder()
+        .insert()
+        .into(ReferenceNumber)
+        .values({ orderId, referenceCode: randomCode() })
+        .orIgnore()
+        .execute();
     }
-
-    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    let attempts = 0;
-    let code = '';
-
-    while (attempts < 10) {
-      const timestamp = Date.now().toString();
-      const hash = crypto
-        .createHash('sha256')
-        .update(orderId + timestamp)
-        .digest();
-      code = '';
-      for (let i = 0; i < 6; i++) {
-        code += alphabet[hash[i] % alphabet.length];
-      }
-
-      // Check unique constraint in db
-      const dup = await this.referenceRepository.findOne({
-        where: { referenceCode: code },
-      });
-      if (!dup) {
-        break;
-      }
-      attempts++;
-    }
-
-    const ref = new ReferenceNumber();
-    ref.orderId = orderId;
-    ref.referenceCode = code;
-
-    return this.referenceRepository.save(ref);
+    throw new Error(`Could not find a free collection code for ${orderId}`);
   }
 
   async getReferenceByOrderId(

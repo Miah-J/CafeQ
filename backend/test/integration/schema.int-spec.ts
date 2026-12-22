@@ -38,11 +38,33 @@ describe('migrations', () => {
       `INSERT INTO users (email, password_hash, role, full_name)
        VALUES ('kept@strathmore.edu', 'x', 'Student', 'x')`,
     );
+    await db.query(
+      `INSERT INTO payments (amount, method, status, transaction_reference)
+       VALUES (1, 'MPESA', 'PENDING', 'ws_CO_1'), (2, 'MPESA', 'FAILED', 'ws_CO_1'),
+              (3, 'WALLET', 'COMPLETED', 'REFUND_CREDIT_1'),
+              (4, 'MPESA', 'COMPLETED', 'SLK4H7R2QX')`,
+    );
 
     expect(await migrate(url)).toContain('Baseline1797960000001');
     expect(await db.query('SELECT email FROM users')).toEqual([
       { email: 'kept@strathmore.edu' },
     ]);
+    const payments = await db.query<object[]>(
+      `SELECT kind, transaction_reference AS reference FROM payments
+       ORDER BY amount`,
+    );
+    expect(payments).toEqual([
+      { kind: 'TOPUP', reference: null },
+      { kind: 'TOPUP', reference: null },
+      { kind: 'REFUND', reference: 'REFUND_CREDIT_1' },
+      { kind: 'TOPUP', reference: 'SLK4H7R2QX' },
+    ]);
+    // A repeated simulated id stays on one row, or the index could not exist.
+    expect(
+      await db.query(
+        'SELECT checkout_request_id AS id FROM payments WHERE checkout_request_id IS NOT NULL',
+      ),
+    ).toEqual([{ id: 'ws_CO_1' }]);
     await db.destroy();
   });
 });

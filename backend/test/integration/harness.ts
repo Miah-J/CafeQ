@@ -14,6 +14,10 @@ import { EmailService } from '../../src/auth/email.service';
 import { migrations } from '../../src/db/migrations';
 import { RedisService } from '../../src/db/redis.service';
 import { MenusService } from '../../src/menus/menus.service';
+import {
+  PaymentProvider,
+  ProviderState,
+} from '../../src/payments/providers/payment-provider';
 import { UsersService } from '../../src/users/users.service';
 
 export const PASSWORD = 'correct horse battery';
@@ -26,10 +30,39 @@ export interface Account {
   studentNumber?: string;
 }
 
+/** Leaves payments pending until a test decides what became of them. */
+export class FakeProvider extends PaymentProvider {
+  private readonly states = new Map<string, ProviderState>();
+  private failNext = false;
+
+  set(checkoutRequestId: string, state: ProviderState): void {
+    this.states.set(checkoutRequestId, state);
+  }
+
+  failNextInitiate(): void {
+    this.failNext = true;
+  }
+
+  initiate(): Promise<{ checkoutRequestId: string }> {
+    if (this.failNext) {
+      this.failNext = false;
+      return Promise.reject(new Error('M-Pesa is down'));
+    }
+    return Promise.resolve({ checkoutRequestId: `ws_CO_${randomUUID()}` });
+  }
+
+  query(checkoutRequestId: string): Promise<ProviderState> {
+    return Promise.resolve(
+      this.states.get(checkoutRequestId) ?? { state: 'PENDING' },
+    );
+  }
+}
+
 export interface Harness {
   app: NestExpressApplication;
   db: DataSource;
   redis: Redis;
+  provider: FakeProvider;
   /** Emails and simulated texts the app has sent. */
   outbox: SendMailOptions[];
   student(o?: { balance?: number; points?: number }): Promise<Account>;
@@ -76,7 +109,10 @@ export async function startHarness(): Promise<Harness> {
   const name = new URL(process.env.DATABASE_URL!).pathname.slice(1);
   await migrate(await createDatabase(name));
 
+  const provider = new FakeProvider();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(PaymentProvider)
+    .useValue(provider)
     .setLogger(false as never)
     .compile();
 
@@ -102,7 +138,7 @@ export async function startHarness(): Promise<Harness> {
   const jwt = app.get(JwtService, { strict: false });
   const redis = app.get(RedisService).getClient();
   const passwordHash = await bcrypt.hash(PASSWORD, 4);
-  let menuId: string | undefined;
+  let menuId: Promise<string> | undefined;
 
   const account = async (
     role: string,
@@ -129,6 +165,7 @@ export async function startHarness(): Promise<Harness> {
     app,
     db,
     redis,
+    provider,
     outbox,
 
     async student({ balance = 0, points = 0 } = {}) {
@@ -153,12 +190,11 @@ export async function startHarness(): Promise<Harness> {
     staff: (role) => account(role),
 
     async dish({ price, portions }) {
-      if (!menuId) {
-        const menu = await menus.createMenu({ publishDate: '2026-01-15' });
-        await menus.publishMenu(menu.id);
-        menuId = menu.id;
-      }
-      const dish = await menus.addDish(menuId, {
+      menuId ??= menus
+        .createMenu({ publishDate: '2026-01-15' })
+        .then((menu) => menus.publishMenu(menu.id))
+        .then((menu) => menu.id);
+      const dish = await menus.addDish(await menuId, {
         name: `Dish ${randomBytes(3).toString('hex')}`,
         price,
         preparedQuantity: portions,

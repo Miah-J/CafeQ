@@ -2,6 +2,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ReferenceService } from './reference.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { EntityManager } from 'typeorm';
 import { ReferenceNumber } from './entities/reference-number.entity';
 import { Order } from './entities/order.entity';
 import { UsersService } from '../users/users.service';
@@ -52,40 +53,37 @@ describe('ReferenceService', () => {
   });
 
   describe('generateReference', () => {
-    it('should return existing reference if already generated', async () => {
-      const existingRef = {
-        id: 'ref-1',
-        orderId: 'order-123',
-        referenceCode: 'ABC123',
+    const managerWith = (...found: Array<object | null>) => {
+      const insert = {
+        insert: jest.fn().mockReturnThis(),
+        into: jest.fn().mockReturnThis(),
+        values: jest.fn().mockReturnThis(),
+        orIgnore: jest.fn().mockReturnThis(),
+        execute: jest.fn(),
       };
-      referenceRepoMock.findOne.mockResolvedValue(existingRef);
+      const findOneBy = jest.fn();
+      found.forEach((row) => findOneBy.mockResolvedValueOnce(row));
+      const manager = { findOneBy, createQueryBuilder: () => insert };
+      return { insert, manager: manager as unknown as EntityManager };
+    };
+    const saved = { orderId: 'order-123', referenceCode: 'ABC123' };
 
-      const res = await service.generateReference('order-123');
-      expect(res).toEqual(existingRef);
-      expect(referenceRepoMock.save).not.toHaveBeenCalled();
+    it('should return the existing code', async () => {
+      const { insert, manager } = managerWith(saved);
+
+      expect(await service.generateReference('order-123', manager)).toBe(saved);
+      expect(insert.execute).not.toHaveBeenCalled();
     });
 
-    it('should generate a 6-character alphanumeric reference code if none exists', async () => {
-      referenceRepoMock.findOne.mockResolvedValue(null);
+    it('should try another code when the first is taken', async () => {
+      const { insert, manager } = managerWith(null, null, saved);
 
-      const res = await service.generateReference('order-123');
-
-      expect(res.orderId).toBe('order-123');
-      expect(res.referenceCode).toHaveLength(6);
-      expect(/^[A-Z0-9]{6}$/.test(res.referenceCode)).toBe(true);
-      expect(referenceRepoMock.save).toHaveBeenCalled();
-    });
-
-    it('should retry generation up to 10 times on collision', async () => {
-      referenceRepoMock.findOne
-        .mockResolvedValueOnce(null) // first find for orderId
-        .mockResolvedValueOnce({ id: 'collision' }) // first collision check
-        .mockResolvedValueOnce({ id: 'collision' }) // second collision check
-        .mockResolvedValueOnce(null); // third checks is fine
-
-      const res = await service.generateReference('order-123');
-      expect(res.referenceCode).toHaveLength(6);
-      expect(referenceRepoMock.save).toHaveBeenCalled();
+      expect(await service.generateReference('order-123', manager)).toBe(saved);
+      expect(insert.execute).toHaveBeenCalledTimes(2);
+      expect(insert.values).toHaveBeenCalledWith({
+        orderId: 'order-123',
+        referenceCode: expect.stringMatching(/^[A-Z0-9]{6}$/),
+      });
     });
   });
 

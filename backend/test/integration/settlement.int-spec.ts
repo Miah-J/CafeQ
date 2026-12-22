@@ -1,0 +1,195 @@
+import { MenusService } from '../../src/menus/menus.service';
+import { SettlementService } from '../../src/payments/settlement.service';
+import { Account, Harness, startHarness } from './harness';
+
+interface PaymentRow {
+  id: string;
+  status: string;
+  checkout_request_id: string;
+  receipt_number: string | null;
+  failure_reason: string | null;
+}
+
+const successBody = (checkoutId: string, receipt = 'SLK4H7R2QX') => ({
+  Body: {
+    stkCallback: {
+      CheckoutRequestID: checkoutId,
+      ResultCode: 0,
+      ResultDesc: 'The service request is processed successfully.',
+      CallbackMetadata: {
+        Item: [{ Name: 'MpesaReceiptNumber', Value: receipt }],
+      },
+    },
+  },
+});
+
+describe('settling payments', () => {
+  let h: Harness;
+  let settlement: SettlementService;
+  let alice: Account;
+
+  beforeAll(async () => {
+    h = await startHarness();
+    settlement = h.app.get(SettlementService);
+  });
+  afterAll(() => h?.stop());
+  beforeEach(async () => {
+    await h.reset();
+    alice = await h.student();
+  });
+
+  const topUp = (amount: number) =>
+    h.post('/payments/wallet/topup', { amount }, alice.token);
+  const latest = async (): Promise<PaymentRow> => {
+    const rows = await h.db.query<PaymentRow[]>(
+      'SELECT * FROM payments ORDER BY created_at DESC LIMIT 1',
+    );
+    return rows[0];
+  };
+  const balance = async () => {
+    const res = await h.get('/payments/wallet/balance', alice.token);
+    return (res.body as { balance: number }).balance;
+  };
+
+  it('ignores a forged success callback', async () => {
+    await topUp(100).expect(201);
+    const payment = await latest();
+    h.provider.set(payment.checkout_request_id, { state: 'PENDING' });
+    await h
+      .post(
+        '/payments/mpesa/callback',
+        successBody(payment.checkout_request_id),
+      )
+      .expect(200);
+    expect((await latest()).status).toBe('PENDING');
+    expect(await balance()).toBe(0);
+  });
+
+  it('settles a genuine callback and keeps its receipt', async () => {
+    await topUp(100).expect(201);
+    const { checkout_request_id: id } = await latest();
+    h.provider.set(id, { state: 'PAID' });
+    await h.post('/payments/mpesa/callback', successBody(id)).expect(200);
+    expect(await latest()).toMatchObject({
+      status: 'COMPLETED',
+      receipt_number: 'SLK4H7R2QX',
+    });
+    expect(await balance()).toBe(100);
+  });
+
+  it('has no mock callback route', async () => {
+    await h.post('/payments/mock-callback', {}).expect(404);
+  });
+
+  it('accepts a malformed callback without failing', async () => {
+    await h.post('/payments/mpesa/callback', {}).expect(200);
+    await h
+      .post('/payments/mpesa/callback', { Body: { stkCallback: {} } })
+      .expect(200);
+  });
+
+  it('never sends the checkout id to the client', async () => {
+    const created = await topUp(100).expect(201);
+    const { id, checkout_request_id: checkoutId } = await latest();
+    const others = await Promise.all([
+      h.get(`/payments/status/payment/${id}`, alice.token).expect(200),
+      h.get('/payments/history', alice.token).expect(200),
+    ]);
+    expect(checkoutId).toContain('ws_CO');
+    for (const res of [created, ...others]) {
+      expect(JSON.stringify(res.body)).not.toContain('ws_CO');
+    }
+  });
+
+  it('credits one top-up when ten confirmations race', async () => {
+    await topUp(100).expect(201);
+    const payment = await latest();
+    h.provider.set(payment.checkout_request_id, { state: 'PAID' });
+    await Promise.all(
+      Array.from({ length: 10 }, () => settlement.confirm(payment.id)),
+    );
+    expect(await balance()).toBe(100);
+  });
+
+  it('settles a payment whose callback never arrived', async () => {
+    await topUp(100).expect(201);
+    h.provider.set((await latest()).checkout_request_id, { state: 'PAID' });
+    await settlement.confirmPending();
+    expect((await latest()).status).toBe('COMPLETED');
+  });
+
+  it('records why a payment failed', async () => {
+    await topUp(100).expect(201);
+    const payment = await latest();
+    h.provider.set(payment.checkout_request_id, {
+      state: 'FAILED',
+      reason: 'Request cancelled by user',
+    });
+    await settlement.confirm(payment.id);
+    expect(await latest()).toMatchObject({
+      status: 'FAILED',
+      failure_reason: 'Request cancelled by user',
+    });
+    expect(await balance()).toBe(0);
+  });
+
+  it('confirms a paid order once and gives it one collection code', async () => {
+    const dish = await h.dish({ price: 250, portions: 5 });
+    const order = await h.order(alice.token, dish.id);
+    await h
+      .post(
+        '/payments/pay',
+        { orderId: order.id, method: 'MPESA', useWallet: false },
+        alice.token,
+      )
+      .expect(201);
+    const payment = await latest();
+    h.provider.set(payment.checkout_request_id, { state: 'PAID' });
+    await Promise.all([
+      settlement.confirm(payment.id),
+      settlement.confirm(payment.id),
+      h.get(`/payments/status/${order.id}`, alice.token),
+    ]);
+    const res = await h.get(`/payments/status/${order.id}`, alice.token);
+    expect(res.body).toMatchObject({
+      status: 'COMPLETED',
+      referenceCode: expect.stringMatching(/^[A-Z0-9]{6}$/) as string,
+    });
+  });
+
+  describe('counter orders', () => {
+    const sell = async (body: object) => {
+      const cashier = await h.staff('Cashier');
+      const dish = await h.dish({ price: 250, portions: 5 });
+      const res = await h.post(
+        '/orders/cashier',
+        { items: [{ dishId: dish.id, quantity: 2 }], ...body },
+        cashier.token,
+      );
+      return { res, dish };
+    };
+
+    it('gives a cash order its collection code at once', async () => {
+      const { res } = await sell({ paymentMethod: 'CASH' });
+      expect(res.body).toMatchObject({
+        paymentStatus: 'SUCCESS',
+        referenceCode: expect.stringMatching(/^[A-Z0-9]{6}$/) as string,
+        order: { status: 'CONFIRMED' },
+      });
+    });
+
+    it('fails the order when the M-Pesa prompt cannot be sent', async () => {
+      h.provider.failNextInitiate();
+      const { res, dish } = await sell({
+        paymentMethod: 'MPESA',
+        studentNumber: alice.studentNumber,
+      });
+      expect(res.status).toBeGreaterThanOrEqual(500);
+      expect(await h.db.query('SELECT status FROM orders')).toEqual([
+        { status: 'FAILED' },
+      ]);
+      const menus = h.app.get(MenusService);
+      expect(await menus.reservePortions(dish.id, 5)).toBe(0);
+    });
+  });
+});

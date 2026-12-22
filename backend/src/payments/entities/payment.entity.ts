@@ -34,6 +34,37 @@ export class Payment {
   })
   transactionReference: string | null;
 
+  /** Order money, a wallet top-up, or money given back. */
+  @Column({ type: 'varchar', length: 20, default: 'ORDER' })
+  kind: string; // ORDER, TOPUP, REFUND
+
+  /** Daraja's id for the prompt. Never sent to clients. */
+  @Column({
+    name: 'checkout_request_id',
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+    unique: true,
+  })
+  checkoutRequestId: string | null;
+
+  /** As reported by the callback, which is not proof of payment. */
+  @Column({
+    name: 'receipt_number',
+    type: 'varchar',
+    length: 50,
+    nullable: true,
+  })
+  receiptNumber: string | null;
+
+  @Column({
+    name: 'failure_reason',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
+  failureReason: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamp with time zone' })
   createdAt: Date;
 

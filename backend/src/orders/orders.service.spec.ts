@@ -8,10 +8,9 @@ import { Dish } from '../menus/entities/dish.entity';
 import { Payment } from '../payments/entities/payment.entity';
 import { MenusService } from '../menus/menus.service';
 import { UsersService } from '../users/users.service';
-import { ReferenceService } from './reference.service';
 import { PaymentsService } from '../payments/payments.service';
 import { DataSource } from 'typeorm';
-import { KitchenService } from '../kitchen/kitchen.service';
+import { SettlementService } from '../payments/settlement.service';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 
@@ -23,10 +22,10 @@ describe('OrdersService', () => {
   let paymentRepoMock: any;
   let menusServiceMock: any;
   let usersServiceMock: any;
-  let referenceServiceMock: any;
+  let settlementMock: any;
   let paymentsServiceMock: any;
   let dataSourceMock: any;
-  let kitchenServiceMock: any;
+  let afterCommit: jest.Mock;
   let managerMock: any;
   let queryRunnerMock: any;
   let loyaltyServiceMock: any;
@@ -48,20 +47,16 @@ describe('OrdersService', () => {
       findById: jest.fn(),
       findStudentByNumber: jest.fn(),
     };
-    referenceServiceMock = {
-      generateReference: jest.fn(() =>
-        Promise.resolve({ referenceCode: 'ABC123' }),
-      ),
-      sendPaymentConfirmationSms: jest.fn(() => Promise.resolve()),
+    afterCommit = jest.fn();
+    settlementMock = {
+      confirmOrder: jest
+        .fn()
+        .mockResolvedValue({ referenceCode: 'ABC123', afterCommit }),
     };
     paymentsServiceMock = {
       triggerStkPush: jest.fn(() =>
         Promise.resolve({ id: 'mpesa-pay-id', status: 'PENDING' }),
       ),
-    };
-
-    kitchenServiceMock = {
-      triggerDishUpdate: jest.fn(),
     };
 
     loyaltyServiceMock = {
@@ -97,9 +92,8 @@ describe('OrdersService', () => {
         { provide: DataSource, useValue: dataSourceMock },
         { provide: MenusService, useValue: menusServiceMock },
         { provide: UsersService, useValue: usersServiceMock },
-        { provide: ReferenceService, useValue: referenceServiceMock },
+        { provide: SettlementService, useValue: settlementMock },
         { provide: PaymentsService, useValue: paymentsServiceMock },
-        { provide: KitchenService, useValue: kitchenServiceMock },
         { provide: LoyaltyService, useValue: loyaltyServiceMock },
       ],
     }).compile();
@@ -196,6 +190,7 @@ describe('OrdersService', () => {
 
       const mockSavedOrder = {
         id: 'cashier-order-1',
+        items: [],
         userId: 'student-123',
         totalAmount: 400.0,
         status: 'CONFIRMED',
@@ -213,12 +208,7 @@ describe('OrdersService', () => {
 
       expect(result.paymentStatus).toBe('SUCCESS');
       expect(result.referenceCode).toBe('ABC123');
-      expect(referenceServiceMock.generateReference).toHaveBeenCalledWith(
-        'cashier-order-1',
-      );
-      expect(
-        referenceServiceMock.sendPaymentConfirmationSms,
-      ).toHaveBeenCalledWith('cashier-order-1', 'ABC123');
+      expect(afterCommit).toHaveBeenCalledTimes(1);
       expect(queryRunnerMock.commitTransaction).toHaveBeenCalled();
     });
 
@@ -239,6 +229,7 @@ describe('OrdersService', () => {
 
       const mockSavedOrder = {
         id: 'cashier-order-2',
+        items: [],
         userId: 'student-123',
         totalAmount: 100.0,
         status: 'PENDING',
@@ -299,6 +290,7 @@ describe('OrdersService', () => {
 
       const mockSavedOrder = {
         id: 'anon-order-1',
+        items: [],
         userId: null,
         totalAmount: 150.0,
         status: 'CONFIRMED',
@@ -315,10 +307,6 @@ describe('OrdersService', () => {
 
       expect(result.paymentStatus).toBe('SUCCESS');
       expect(result.referenceCode).toBe('ABC123');
-      // SMS should NOT be dispatched for anonymous orders
-      expect(
-        referenceServiceMock.sendPaymentConfirmationSms,
-      ).not.toHaveBeenCalled();
     });
   });
 });

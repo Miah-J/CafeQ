@@ -117,14 +117,4 @@ export class PaymentsController {
     await this.paymentsService.handleCallback(payload);
     return { ResultCode: 0, ResultDesc: 'Success' };
   }
-
-  @Post('mock-callback')
-  @HttpCode(HttpStatus.OK)
-  @UsePipes(
-    new ValidationPipe({ whitelist: false, forbidNonWhitelisted: false }),
-  )
-  async mockCallback(@Body() payload: MpesaCallbackPayload) {
-    await this.paymentsService.handleCallback(payload);
-    return { ResultCode: 0, ResultDesc: 'Success' };
-  }
 }
