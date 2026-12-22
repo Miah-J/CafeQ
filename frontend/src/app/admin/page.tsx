@@ -60,6 +60,7 @@ export default function AdminDashboard() {
   const [dishPreparedQty, setDishPreparedQty] = useState("");
   const [dishTags, setDishTags] = useState<string[]>([]);
   const [dishImageUrl, setDishImageUrl] = useState<string | null>(null);
+  const [isEditingDishSoldOut, setIsEditingDishSoldOut] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
 
   // Staff Account Provision Forms
@@ -438,6 +439,7 @@ export default function AdminDashboard() {
     setDishPreparedQty("");
     setDishTags([]);
     setDishImageUrl(null);
+    setIsEditingDishSoldOut(false);
   };
 
   const openEditDishModal = (menuId: string, dish: Dish) => {
@@ -446,14 +448,16 @@ export default function AdminDashboard() {
     setDishName(dish.name);
     setDishDescription(dish.description || "");
     setDishPrice(String(dish.price));
-    setDishPreparedQty(String(dish.preparedQuantity));
+    setDishPreparedQty(dish.isSoldOut ? "" : String(dish.preparedQuantity));
     setDishTags(dish.dietaryTags || []);
     setDishImageUrl(dish.imageUrl);
+    setIsEditingDishSoldOut(dish.isSoldOut);
   };
 
   const closeDishModal = () => {
     setActiveMenuIdForDish(null);
     setEditingDishId(null);
+    setIsEditingDishSoldOut(false);
   };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -489,14 +493,19 @@ export default function AdminDashboard() {
     setSuccess("");
 
     const token = sessionStorage.getItem("token");
-    const payload = {
+    const payload: any = {
       name: dishName,
       description: dishDescription || undefined,
       price: Number(dishPrice),
-      preparedQuantity: Number(dishPreparedQty),
       dietaryTags: dishTags.length > 0 ? dishTags : undefined,
       imageUrl: dishImageUrl || undefined,
     };
+
+    if (editingDishId && isEditingDishSoldOut) {
+      payload.addedQuantity = Number(dishPreparedQty);
+    } else {
+      payload.preparedQuantity = Number(dishPreparedQty);
+    }
 
     try {
       let res;
@@ -1463,14 +1472,14 @@ export default function AdminDashboard() {
                 </div>
                 <div style={{ flex: 1 }}>
                   <label htmlFor="modalDishPortionsInput" style={{ display: "block", fontSize: "9px", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: "6px" }}>
-                    Prepared Portions
+                    {isEditingDishSoldOut ? "Additional Portions to Add" : "Prepared Portions"}
                   </label>
                   <input
                     id="modalDishPortionsInput"
                     type="number"
                     required
                     min={0}
-                    placeholder="80"
+                    placeholder={isEditingDishSoldOut ? "e.g. 20" : "80"}
                     value={dishPreparedQty}
                     onChange={(e) => setDishPreparedQty(e.target.value)}
                     style={{ width: "100%", padding: "10px 15px", border: "1px solid rgba(114, 106, 99, 0.3)", borderRadius: "30px", fontSize: "12px", outline: "none", backgroundColor: "transparent" }}
