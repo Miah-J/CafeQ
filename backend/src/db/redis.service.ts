@@ -9,8 +9,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   constructor(private configService: ConfigService) {}
 
   onModuleInit() {
-    const url =
-      this.configService.get<string>('redis.url') || 'redis://localhost:6379';
+    const url = this.configService.getOrThrow<string>('redis.url');
     this.client = new Redis(url);
   }
 

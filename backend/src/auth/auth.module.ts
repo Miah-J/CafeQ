@@ -18,7 +18,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('jwt.secret') || 'default_secret',
+        secret: configService.getOrThrow<string>('jwt.secret'),
         signOptions: {
           // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
           expiresIn: (configService.get<string>('jwt.expiresIn') ||

@@ -13,7 +13,7 @@ import { RedisService } from './redis.service';
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
         type: 'postgres',
-        url: configService.get<string>('database.url'),
+        url: configService.getOrThrow<string>('database.url'),
         entities: [User, Student, Administrator, Cashier],
         autoLoadEntities: true,
         synchronize: false, // Manually loaded schema.sql

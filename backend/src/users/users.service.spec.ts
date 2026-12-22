@@ -25,7 +25,7 @@ describe('UsersService', () => {
     };
 
     configServiceMock = {
-      get: jest.fn().mockImplementation((key: string) => {
+      getOrThrow: jest.fn().mockImplementation((key: string) => {
         if (key === 'pgcrypto.key') return 'test_key';
         return null;
       }),

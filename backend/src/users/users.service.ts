@@ -31,8 +31,7 @@ export class UsersService {
     department?: string;
     stationNumber?: string;
   }): Promise<DecryptedUser> {
-    const cryptoKey =
-      this.configService.get<string>('pgcrypto.key') || 'default_key';
+    const cryptoKey = this.configService.getOrThrow<string>('pgcrypto.key');
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -119,8 +118,7 @@ export class UsersService {
   }
 
   async findByEmail(email: string): Promise<DecryptedUser | null> {
-    const cryptoKey =
-      this.configService.get<string>('pgcrypto.key') || 'default_key';
+    const cryptoKey = this.configService.getOrThrow<string>('pgcrypto.key');
     const userResult = await this.dataSource.query<DecryptedUser[]>(
       `SELECT u.id, u.email, u.password_hash as "passwordHash", u.role,
               pgp_sym_decrypt(u.full_name, $2) as "fullName",
@@ -144,8 +142,7 @@ export class UsersService {
   }
 
   async findById(id: string): Promise<DecryptedUser | null> {
-    const cryptoKey =
-      this.configService.get<string>('pgcrypto.key') || 'default_key';
+    const cryptoKey = this.configService.getOrThrow<string>('pgcrypto.key');
     const userResult = await this.dataSource.query<DecryptedUser[]>(
       `SELECT u.id, u.email, u.password_hash as "passwordHash", u.role,
               pgp_sym_decrypt(u.full_name, $2) as "fullName",
@@ -178,8 +175,7 @@ export class UsersService {
   async findStudentByNumber(
     studentNumber: string,
   ): Promise<DecryptedUser | null> {
-    const cryptoKey =
-      this.configService.get<string>('pgcrypto.key') || 'default_key';
+    const cryptoKey = this.configService.getOrThrow<string>('pgcrypto.key');
     const result = await this.dataSource.query<DecryptedUser[]>(
       `SELECT u.id, u.email, u.password_hash as "passwordHash", u.role,
               pgp_sym_decrypt(u.full_name, $2) as "fullName",

@@ -2,34 +2,14 @@ const { NestFactory } = require('@nestjs/core');
 const { AppModule } = require('./dist/app.module');
 const { RefundService } = require('./dist/refund/refund.service');
 const { Client } = require('pg');
+const requireEnv = require('./load-env');
 
 async function main() {
   const app = await NestFactory.createApplicationContext(AppModule);
   const refundService = app.get(RefundService);
 
-  const fs = require('fs');
-  const path = require('path');
 
-  // Load environment variables from root .env if it exists
-  const envPath = path.resolve(__dirname, '../.env');
-  if (fs.existsSync(envPath)) {
-    const envContent = fs.readFileSync(envPath, 'utf8');
-    for (const line of envContent.split('\n')) {
-      const match = line.match(/^\s*([^#=]+)\s*=\s*(.*)$/);
-      if (match) {
-        const key = match[1].trim();
-        let val = match[2].trim();
-        if (val.startsWith('"') && val.endsWith('"')) {
-          val = val.substring(1, val.length - 1);
-        } else if (val.startsWith("'") && val.endsWith("'")) {
-          val = val.substring(1, val.length - 1);
-        }
-        process.env[key] = val;
-      }
-    }
-  }
-
-  const client = new Client({ connectionString: process.env.DATABASE_URL || 'postgresql://postgres:khillon@localhost:5432/cafeq' });
+  const client = new Client({ connectionString: requireEnv('DATABASE_URL') });
   await client.connect();
   
   // Make a test order with valid UUID

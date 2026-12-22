@@ -84,7 +84,7 @@ describe('PaymentsService', () => {
         if (key === 'mpesa.passkey')
           return 'bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72dec1144c9f3';
         if (key === 'mpesa.shortcode') return '174379';
-        if (key === 'mpesa.simulate') return true;
+        if (key === 'mpesa.mode') return 'simulate';
         return null;
       }),
     };

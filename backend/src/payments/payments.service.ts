@@ -90,7 +90,7 @@ export class PaymentsService {
   }
 
   private isMockMode(): boolean {
-    return this.configService.get<boolean>('mpesa.simulate') === true;
+    return this.configService.get<string>('mpesa.mode') === 'simulate';
   }
 
   async getAccessToken(): Promise<string> {
