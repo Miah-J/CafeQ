@@ -3,6 +3,7 @@ import {
   IsString,
   IsNotEmpty,
   IsOptional,
+  IsInt,
   IsNumber,
   Min,
   IsArray,
@@ -24,8 +25,9 @@ export class CreateDishDto {
   @IsOptional()
   description?: string;
 
-  @IsNumber()
-  @Min(0)
+  /** Whole shillings, because M-Pesa takes nothing smaller. */
+  @IsInt()
+  @Min(1)
   price: number;
 
   @IsArray()
@@ -51,7 +53,8 @@ export class UpdateDishDto {
   @IsOptional()
   description?: string;
 
-  @IsNumber()
+  @IsInt()
+  @Min(1)
   @IsOptional()
   price?: number;
 

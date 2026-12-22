@@ -17,6 +17,7 @@ import { canReadOrder } from '../orders/order-access';
 import { ReferenceService } from '../orders/reference.service';
 import { PaymentProvider } from './providers/payment-provider';
 import { lockOrder, SettlementService } from './settlement.service';
+import { WalletService } from './wallet.service';
 
 export interface MpesaCallbackPayload {
   Body?: {
@@ -47,6 +48,7 @@ export class PaymentsService {
     private readonly referenceService: ReferenceService,
     private readonly provider: PaymentProvider,
     private readonly settlement: SettlementService,
+    private readonly wallet: WalletService,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -113,9 +115,6 @@ export class PaymentsService {
   }
 
   async triggerWalletTopUp(userId: string, amount: number) {
-    if (!(amount > 0)) {
-      throw new BadRequestException('Top up amount must be greater than zero');
-    }
     const phone = await this.phoneOf(userId);
     const payment = await this.paymentRepository.save({
       userId,
@@ -191,10 +190,9 @@ export class PaymentsService {
         }
 
         const total = Number(order.totalAmount);
-        const wallet = useWallet
-          ? await manager.findOneBy(Wallet, { userId })
-          : null;
-        const balance = Number(wallet?.balance ?? 0);
+        const balance = useWallet
+          ? await this.wallet.lockBalance(manager, userId)
+          : 0;
         // M-Pesa only takes whole shillings, so cents stay in the wallet.
         const fromWallet = balance >= total ? total : Math.floor(balance);
         const rest = total - fromWallet;
@@ -205,15 +203,19 @@ export class PaymentsService {
         }
 
         const base = { orderId, userId, kind: 'ORDER' };
-        if (wallet && fromWallet > 0) {
-          await manager.save(Payment, {
+        if (fromWallet > 0) {
+          const part = await manager.save(Payment, {
             ...base,
             amount: fromWallet,
             method: 'WALLET',
             status: 'COMPLETED',
           });
-          wallet.balance = balance - fromWallet;
-          await manager.save(wallet);
+          await this.wallet.debit(
+            manager,
+            userId,
+            fromWallet,
+            `payment:${(part as Payment).id}`,
+          );
         }
         if (rest > 0) {
           return {

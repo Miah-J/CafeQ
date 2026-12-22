@@ -39,6 +39,9 @@ describe('migrations', () => {
        VALUES ('kept@strathmore.edu', 'x', 'Student', 'x')`,
     );
     await db.query(
+      'INSERT INTO wallets (user_id, balance) SELECT id, 75.5 FROM users',
+    );
+    await db.query(
       `INSERT INTO payments (amount, method, status, transaction_reference)
        VALUES (1, 'MPESA', 'PENDING', 'ws_CO_1'), (2, 'MPESA', 'FAILED', 'ws_CO_1'),
               (3, 'WALLET', 'COMPLETED', 'REFUND_CREDIT_1'),
@@ -48,6 +51,14 @@ describe('migrations', () => {
     expect(await migrate(url)).toContain('Baseline1797960000001');
     expect(await db.query('SELECT email FROM users')).toEqual([
       { email: 'kept@strathmore.edu' },
+    ]);
+    expect(
+      await db.query('SELECT amount, idempotency_key FROM wallet_entries'),
+    ).toEqual([
+      {
+        amount: '75.50',
+        idempotency_key: expect.stringMatching(/^opening:/) as string,
+      },
     ]);
     const payments = await db.query<object[]>(
       `SELECT kind, transaction_reference AS reference FROM payments

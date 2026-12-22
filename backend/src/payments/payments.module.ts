@@ -6,6 +6,7 @@ import { Wallet } from './entities/wallet.entity';
 import { Order } from '../orders/entities/order.entity';
 import { PaymentsService } from './payments.service';
 import { SettlementService } from './settlement.service';
+import { WalletService } from './wallet.service';
 import { PaymentsController } from './payments.controller';
 import { DarajaProvider } from './providers/daraja.provider';
 import { PaymentProvider } from './providers/payment-provider';
@@ -29,6 +30,7 @@ import { LoyaltyModule } from '../loyalty/loyalty.module';
   providers: [
     PaymentsService,
     SettlementService,
+    WalletService,
     {
       provide: PaymentProvider,
       inject: [ConfigService],
@@ -38,6 +40,6 @@ import { LoyaltyModule } from '../loyalty/loyalty.module';
           : new DarajaProvider(config),
     },
   ],
-  exports: [PaymentsService, SettlementService],
+  exports: [PaymentsService, SettlementService, WalletService],
 })
 export class PaymentsModule {}

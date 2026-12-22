@@ -18,6 +18,7 @@ import {
   PaymentProvider,
   ProviderState,
 } from '../../src/payments/providers/payment-provider';
+import { WalletService } from '../../src/payments/wallet.service';
 import { UsersService } from '../../src/users/users.service';
 
 export const PASSWORD = 'correct horse battery';
@@ -135,6 +136,7 @@ export async function startHarness(): Promise<Harness> {
   const db = app.get(DataSource);
   const users = app.get(UsersService);
   const menus = app.get(MenusService);
+  const wallet = app.get(WalletService);
   const jwt = app.get(JwtService, { strict: false });
   const redis = app.get(RedisService).getClient();
   const passwordHash = await bcrypt.hash(PASSWORD, 4);
@@ -173,9 +175,8 @@ export async function startHarness(): Promise<Harness> {
         studentNumber: randomBytes(5).toString('hex'),
       });
       if (balance) {
-        await db.query(
-          'INSERT INTO wallets (user_id, balance) VALUES ($1, $2)',
-          [student.id, balance],
+        await db.transaction((manager) =>
+          wallet.credit(manager, student.id, balance, `test:${student.id}`),
         );
       }
       if (points) {

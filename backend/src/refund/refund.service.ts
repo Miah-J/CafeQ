@@ -5,7 +5,7 @@ import { Cron } from '@nestjs/schedule';
 import { Order } from '../orders/entities/order.entity';
 import { OrderItem } from '../orders/entities/order-item.entity';
 import { Payment } from '../payments/entities/payment.entity';
-import { Wallet } from '../payments/entities/wallet.entity';
+import { WalletService } from '../payments/wallet.service';
 import { PaymentsService } from '../payments/payments.service';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { MenusService } from '../menus/menus.service';
@@ -21,12 +21,11 @@ export class RefundService {
     private readonly orderItemRepository: Repository<OrderItem>,
     @InjectRepository(Payment)
     private readonly paymentRepository: Repository<Payment>,
-    @InjectRepository(Wallet)
-    private readonly walletRepository: Repository<Wallet>,
     private readonly paymentsService: PaymentsService,
     private readonly dataSource: DataSource,
     private readonly loyaltyService: LoyaltyService,
     private readonly menusService: MenusService,
+    private readonly walletService: WalletService,
   ) {}
 
   // Runs at 11:59 PM every day (end-of-day refund for uncollected orders)
@@ -34,10 +33,16 @@ export class RefundService {
   async handleCronRefunds() {
     this.logger.log('Executing automated end-of-day refund job...');
     const result = await this.processUncollectedRefunds();
-    this.logger.log(`Automated refund job completed. Processed ${result.processedOrdersCount} orders.`);
+    this.logger.log(
+      `Automated refund job completed. Processed ${result.processedOrdersCount} orders.`,
+    );
   }
 
-  async processUncollectedRefunds(): Promise<{ processedOrdersCount: number; refundedItemsCount: number; totalRefundedAmount: number }> {
+  async processUncollectedRefunds(): Promise<{
+    processedOrdersCount: number;
+    refundedItemsCount: number;
+    totalRefundedAmount: number;
+  }> {
     // 1. Fetch all orders with active (non-terminal) status that might have uncollected items
     const orders = await this.orderRepository.find({
       where: {
@@ -51,7 +56,9 @@ export class RefundService {
     let totalRefundedAmount = 0;
 
     for (const order of orders) {
-      const uncollectedItems = order.items.filter((item) => item.status === 'PENDING');
+      const uncollectedItems = order.items.filter(
+        (item) => item.status === 'PENDING',
+      );
 
       if (uncollectedItems.length === 0) {
         continue;
@@ -76,7 +83,9 @@ export class RefundService {
           continue;
         }
 
-        const activeUncollected = dbOrder.items.filter((i) => i.status === 'PENDING');
+        const activeUncollected = dbOrder.items.filter(
+          (i) => i.status === 'PENDING',
+        );
         if (activeUncollected.length === 0) {
           await queryRunner.rollbackTransaction();
           await queryRunner.release();
@@ -99,7 +108,7 @@ export class RefundService {
             this.logger.warn(
               `Order ${dbOrder.id} is an anonymous cashier order. Manual cash refund of KES ${orderRefundTotal} required. Marking items refunded in DB.`,
             );
-            
+
             const paymentRefund = new Payment();
             paymentRefund.orderId = dbOrder.id;
             paymentRefund.amount = orderRefundTotal;
@@ -110,7 +119,10 @@ export class RefundService {
           } else {
             // Find completed or pending payments for this order
             const orderPayments = await queryRunner.manager.find(Payment, {
-              where: { orderId: dbOrder.id, status: In(['COMPLETED', 'PENDING']) },
+              where: {
+                orderId: dbOrder.id,
+                status: In(['COMPLETED', 'PENDING']),
+              },
             });
 
             // Determine primary payment method used
@@ -131,7 +143,8 @@ export class RefundService {
                 b2cPayment.amount = orderRefundTotal;
                 b2cPayment.method = 'MPESA';
                 b2cPayment.status = 'REFUNDED';
-                b2cPayment.transactionReference = b2cRes.transactionId || `B2C_${Date.now()}`;
+                b2cPayment.transactionReference =
+                  b2cRes.transactionId || `B2C_${Date.now()}`;
                 await queryRunner.manager.save(Payment, b2cPayment);
               } else {
                 // M-Pesa B2C failed, fall back to Wallet credit
@@ -160,7 +173,9 @@ export class RefundService {
         }
 
         // Determine new status for order
-        const hasCollected = dbOrder.items.some((i) => i.status === 'COLLECTED');
+        const hasCollected = dbOrder.items.some(
+          (i) => i.status === 'COLLECTED',
+        );
         const hasRefunded = dbOrder.items.some((i) => i.status === 'REFUNDED');
         const allRefunded = dbOrder.items.every((i) => i.status === 'REFUNDED');
 
@@ -173,11 +188,19 @@ export class RefundService {
         // Apply loyalty points logic
         if (orderRefundTotal > 0 && dbOrder.userId) {
           if (dbOrder.status === 'PARTIALLY_REFUNDED') {
-            const collectedItems = dbOrder.items.filter((i) => i.status === 'COLLECTED');
-            const collectedTotal = collectedItems.reduce((sum, i) => sum + Number(i.unitPrice) * i.quantity, 0);
-            const totalPreDiscount = Number(dbOrder.totalAmount) + dbOrder.pointsRedeemed;
-            const collectedRatio = totalPreDiscount > 0 ? collectedTotal / totalPreDiscount : 0;
-            const netCollectedAmount = collectedTotal - (dbOrder.pointsRedeemed * collectedRatio);
+            const collectedItems = dbOrder.items.filter(
+              (i) => i.status === 'COLLECTED',
+            );
+            const collectedTotal = collectedItems.reduce(
+              (sum, i) => sum + Number(i.unitPrice) * i.quantity,
+              0,
+            );
+            const totalPreDiscount =
+              Number(dbOrder.totalAmount) + dbOrder.pointsRedeemed;
+            const collectedRatio =
+              totalPreDiscount > 0 ? collectedTotal / totalPreDiscount : 0;
+            const netCollectedAmount =
+              collectedTotal - dbOrder.pointsRedeemed * collectedRatio;
             const pointsToCredit = Math.floor(netCollectedAmount / 10);
             if (pointsToCredit > 0) {
               await this.loyaltyService.creditPointsForCollection(
@@ -191,9 +214,12 @@ export class RefundService {
             // If the order status was already COLLECTED, trigger has fired and credited full points.
             // We need to deduct points for the refunded items.
             if (order.status === 'COLLECTED') {
-              const totalPreDiscount = Number(dbOrder.totalAmount) + dbOrder.pointsRedeemed;
-              const refundedRatio = totalPreDiscount > 0 ? orderRefundTotal / totalPreDiscount : 0;
-              const netRefundedAmount = orderRefundTotal - (dbOrder.pointsRedeemed * refundedRatio);
+              const totalPreDiscount =
+                Number(dbOrder.totalAmount) + dbOrder.pointsRedeemed;
+              const refundedRatio =
+                totalPreDiscount > 0 ? orderRefundTotal / totalPreDiscount : 0;
+              const netRefundedAmount =
+                orderRefundTotal - dbOrder.pointsRedeemed * refundedRatio;
               const pointsToDeduct = Math.floor(netRefundedAmount / 10);
               if (pointsToDeduct > 0) {
                 await this.loyaltyService.deductPointsForRefund(
@@ -215,7 +241,9 @@ export class RefundService {
       } catch (err) {
         await queryRunner.rollbackTransaction();
         const errMsg = err instanceof Error ? err.message : String(err);
-        this.logger.error(`Failed to process refund for order ${order.id}: ${errMsg}`);
+        this.logger.error(
+          `Failed to process refund for order ${order.id}: ${errMsg}`,
+        );
       } finally {
         await queryRunner.release();
       }
@@ -228,7 +256,9 @@ export class RefundService {
     };
   }
 
-  async refundSingleOrder(orderId: string): Promise<{ refundedItemsCount: number; totalRefundedAmount: number }> {
+  async refundSingleOrder(
+    orderId: string,
+  ): Promise<{ refundedItemsCount: number; totalRefundedAmount: number }> {
     const order = await this.orderRepository.findOne({
       where: { id: orderId },
       relations: { items: true },
@@ -238,11 +268,17 @@ export class RefundService {
       throw new Error(`Order ${orderId} not found.`);
     }
 
-    if (!['PENDING', 'CONFIRMED', 'PARTIALLY_COLLECTED'].includes(order.status)) {
-      throw new Error(`Order ${orderId} is not in a refundable state (status: ${order.status}).`);
+    if (
+      !['PENDING', 'CONFIRMED', 'PARTIALLY_COLLECTED'].includes(order.status)
+    ) {
+      throw new Error(
+        `Order ${orderId} is not in a refundable state (status: ${order.status}).`,
+      );
     }
 
-    const uncollectedItems = order.items.filter((item) => item.status === 'PENDING');
+    const uncollectedItems = order.items.filter(
+      (item) => item.status === 'PENDING',
+    );
     if (uncollectedItems.length === 0) {
       throw new Error(`Order ${orderId} has no uncollected items to refund.`);
     }
@@ -264,7 +300,9 @@ export class RefundService {
         throw new Error(`Order ${orderId} not found in transaction.`);
       }
 
-      const activeUncollected = dbOrder.items.filter((i) => i.status === 'PENDING');
+      const activeUncollected = dbOrder.items.filter(
+        (i) => i.status === 'PENDING',
+      );
       if (activeUncollected.length === 0) {
         throw new Error(`Order ${orderId} has no uncollected items to refund.`);
       }
@@ -288,7 +326,10 @@ export class RefundService {
           await queryRunner.manager.save(Payment, paymentRefund);
         } else {
           const orderPayments = await queryRunner.manager.find(Payment, {
-            where: { orderId: dbOrder.id, status: In(['COMPLETED', 'PENDING']) },
+            where: {
+              orderId: dbOrder.id,
+              status: In(['COMPLETED', 'PENDING']),
+            },
           });
 
           const hasMpesa = orderPayments.some((p) => p.method === 'MPESA');
@@ -307,7 +348,8 @@ export class RefundService {
               b2cPayment.amount = orderRefundTotal;
               b2cPayment.method = 'MPESA';
               b2cPayment.status = 'REFUNDED';
-              b2cPayment.transactionReference = b2cRes.transactionId || `B2C_${Date.now()}`;
+              b2cPayment.transactionReference =
+                b2cRes.transactionId || `B2C_${Date.now()}`;
               await queryRunner.manager.save(Payment, b2cPayment);
             } else {
               this.logger.error(
@@ -344,11 +386,19 @@ export class RefundService {
 
       if (orderRefundTotal > 0 && dbOrder.userId) {
         if (dbOrder.status === 'PARTIALLY_REFUNDED') {
-          const collectedItems = dbOrder.items.filter((i) => i.status === 'COLLECTED');
-          const collectedTotal = collectedItems.reduce((sum, i) => sum + Number(i.unitPrice) * i.quantity, 0);
-          const totalPreDiscount = Number(dbOrder.totalAmount) + dbOrder.pointsRedeemed;
-          const collectedRatio = totalPreDiscount > 0 ? collectedTotal / totalPreDiscount : 0;
-          const netCollectedAmount = collectedTotal - (dbOrder.pointsRedeemed * collectedRatio);
+          const collectedItems = dbOrder.items.filter(
+            (i) => i.status === 'COLLECTED',
+          );
+          const collectedTotal = collectedItems.reduce(
+            (sum, i) => sum + Number(i.unitPrice) * i.quantity,
+            0,
+          );
+          const totalPreDiscount =
+            Number(dbOrder.totalAmount) + dbOrder.pointsRedeemed;
+          const collectedRatio =
+            totalPreDiscount > 0 ? collectedTotal / totalPreDiscount : 0;
+          const netCollectedAmount =
+            collectedTotal - dbOrder.pointsRedeemed * collectedRatio;
           const pointsToCredit = Math.floor(netCollectedAmount / 10);
           if (pointsToCredit > 0) {
             await this.loyaltyService.creditPointsForCollection(
@@ -380,14 +430,12 @@ export class RefundService {
     orderId: string,
     method: string,
   ) {
-    let wallet = await entityManager.findOne(Wallet, { where: { userId } });
-    if (!wallet) {
-      wallet = new Wallet();
-      wallet.userId = userId;
-      wallet.balance = 0;
-    }
-    wallet.balance = Number(wallet.balance) + amount;
-    await entityManager.save(Wallet, wallet);
+    await this.walletService.credit(
+      entityManager,
+      userId,
+      amount,
+      `refund:${orderId}`,
+    );
 
     const payment = new Payment();
     payment.orderId = orderId;

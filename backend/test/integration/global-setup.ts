@@ -11,6 +11,9 @@ export interface Containers {
 
 /** One PostgreSQL and one Redis for the whole run; both are thrown away. */
 export default async function globalSetup(): Promise<void> {
+  // Servers usually run in UTC, so code must not lean on a Nairobi clock.
+  process.env.TZ = 'UTC';
+
   const [postgres, redis] = await Promise.all([
     new PostgreSqlContainer('postgres:17-alpine')
       .withCommand(['postgres', '-c', 'max_connections=300', '-c', 'fsync=off'])

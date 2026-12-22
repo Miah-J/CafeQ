@@ -16,7 +16,18 @@ import type { MpesaCallbackPayload } from './payments.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { PublicUser } from '../users/users.service';
-import { IsUUID, IsNotEmpty } from 'class-validator';
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsUUID,
+  Max,
+  Min,
+} from 'class-validator';
+
+/** Safaricom's limit for one transaction, in KES (raised August 2023). */
+const MAX_MPESA_AMOUNT = 250_000;
 
 export class TriggerStkPushDto {
   @IsUUID()
@@ -29,15 +40,17 @@ export class ProcessPaymentDto {
   @IsNotEmpty()
   orderId: string;
 
-  @IsNotEmpty()
+  @IsIn(['MPESA', 'WALLET'])
   method: 'MPESA' | 'WALLET';
 
-  @IsNotEmpty()
+  @IsBoolean()
   useWallet: boolean;
 }
 
 export class TopUpWalletDto {
-  @IsNotEmpty()
+  @IsInt()
+  @Min(1)
+  @Max(MAX_MPESA_AMOUNT)
   amount: number;
 }
 
@@ -74,7 +87,7 @@ export class PaymentsController {
     @CurrentUser() user: PublicUser,
     @Body() dto: TopUpWalletDto,
   ) {
-    return this.paymentsService.triggerWalletTopUp(user.id, Number(dto.amount));
+    return this.paymentsService.triggerWalletTopUp(user.id, dto.amount);
   }
 
   @Get('wallet/balance')

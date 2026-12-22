@@ -9,6 +9,7 @@ import { Order } from '../orders/entities/order.entity';
 import { ReferenceService } from '../orders/reference.service';
 import { Payment } from './entities/payment.entity';
 import { PaymentProvider, ProviderState } from './providers/payment-provider';
+import { WalletService } from './wallet.service';
 
 type FinalState = Exclude<ProviderState, { state: 'PENDING' }>;
 type AfterCommit = () => void;
@@ -31,6 +32,7 @@ export class SettlementService {
     private readonly menusService: MenusService,
     private readonly kitchenService: KitchenService,
     private readonly loyaltyService: LoyaltyService,
+    private readonly wallet: WalletService,
   ) {}
 
   /**
@@ -176,7 +178,12 @@ export class SettlementService {
       return (await this.confirmOrder(manager, order)).afterCommit;
     }
     if (payment.userId) {
-      await creditWallet(manager, payment.userId, Number(payment.amount));
+      await this.wallet.credit(
+        manager,
+        payment.userId,
+        Number(payment.amount),
+        `topup:${payment.id}`,
+      );
     }
     return null;
   }
@@ -211,7 +218,12 @@ export class SettlementService {
     });
     for (const part of walletParts) {
       if (part.userId) {
-        await creditWallet(manager, part.userId, Number(part.amount));
+        await this.wallet.credit(
+          manager,
+          part.userId,
+          Number(part.amount),
+          `reversal:${part.id}`,
+        );
       }
       await manager.update(Payment, part.id, { status: 'REFUNDED' });
     }
@@ -247,17 +259,4 @@ export async function lockOrder(
   });
   if (order) order.items = await manager.findBy(OrderItem, { orderId });
   return order;
-}
-
-async function creditWallet(
-  manager: EntityManager,
-  userId: string,
-  amount: number,
-): Promise<void> {
-  await manager.query(
-    `INSERT INTO wallets (user_id, balance) VALUES ($1, $2)
-     ON CONFLICT (user_id) DO UPDATE
-     SET balance = wallets.balance + EXCLUDED.balance, updated_at = NOW()`,
-    [userId, amount],
-  );
 }
