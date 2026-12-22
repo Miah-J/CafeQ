@@ -1,3 +1,5 @@
+-- Superseded by backend/src/db/migrations. Run "npm run migration:run" in
+-- backend instead; this file no longer changes.
 -- schema.sql
 -- Run this against your local PostgreSQL instance
 

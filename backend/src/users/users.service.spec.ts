@@ -100,7 +100,7 @@ describe('UsersService', () => {
 
       const result = await service.findByEmail('test@student.com');
       expect(result).toBeDefined();
-      expect(result.fullName).toBe('John Doe');
+      expect(result?.fullName).toBe('John Doe');
     });
   });
 });

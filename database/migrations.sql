@@ -1,3 +1,5 @@
+-- Superseded by backend/src/db/migrations. Run "npm run migration:run" in
+-- backend instead; this file no longer changes.
 -- database/migrations.sql
 -- Create loyalty_transactions table to log earn, redeem, and refund actions
 CREATE TABLE IF NOT EXISTS loyalty_transactions (
