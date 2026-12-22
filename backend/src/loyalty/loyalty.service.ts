@@ -14,7 +14,19 @@ export class LoyaltyService {
   ) {}
 
   async getOrCreateAccount(studentId: string, entityManager?: EntityManager): Promise<LoyaltyAccount> {
-    const repo = entityManager ? entityManager.getRepository(LoyaltyAccount) : this.loyaltyAccountRepository;
+    if (entityManager) {
+      // Locked, so two orders cannot spend the same points.
+      await entityManager.query(
+        `INSERT INTO loyalty_accounts (student_id) VALUES ($1)
+         ON CONFLICT (student_id) DO NOTHING`,
+        [studentId],
+      );
+      return entityManager.findOneOrFail(LoyaltyAccount, {
+        where: { studentId },
+        lock: { mode: 'pessimistic_write' },
+      });
+    }
+    const repo = this.loyaltyAccountRepository;
     let account = await repo.findOne({ where: { studentId } });
     if (!account) {
       account = new LoyaltyAccount();
@@ -244,39 +256,6 @@ export class LoyaltyService {
     tx.loyaltyAccountId = account.id;
     tx.amount = pointsToCredit;
     tx.transactionType = 'EARN';
-    tx.referenceId = orderId;
-    
-    if (entityManager) {
-      await entityManager.save(LoyaltyTransaction, tx);
-    } else {
-      await this.loyaltyTransactionRepository.save(tx);
-    }
-  }
-
-  async deductPointsForRefund(
-    studentId: string,
-    pointsToDeduct: number,
-    orderId: string,
-    entityManager?: EntityManager,
-  ): Promise<void> {
-    if (pointsToDeduct <= 0) return;
-
-    const account = await this.getOrCreateAccount(studentId, entityManager);
-    
-    account.pointsBalance -= pointsToDeduct;
-    if (account.pointsBalance < 0) {
-      account.status = 'FROZEN';
-    }
-    if (entityManager) {
-      await entityManager.save(LoyaltyAccount, account);
-    } else {
-      await this.loyaltyAccountRepository.save(account);
-    }
-
-    const tx = new LoyaltyTransaction();
-    tx.loyaltyAccountId = account.id;
-    tx.amount = -pointsToDeduct;
-    tx.transactionType = 'REFUND_DEDUCT';
     tx.referenceId = orderId;
     
     if (entityManager) {

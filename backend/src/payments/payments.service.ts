@@ -7,16 +7,16 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import { ConfigService } from '@nestjs/config';
 import { Payment } from './entities/payment.entity';
 import { Wallet } from './entities/wallet.entity';
 import { Order } from '../orders/entities/order.entity';
 import { ReferenceNumber } from '../orders/entities/reference-number.entity';
 import { PublicUser, UsersService } from '../users/users.service';
+import { lockOrder } from '../orders/order-lock';
 import { canReadOrder } from '../orders/order-access';
 import { ReferenceService } from '../orders/reference.service';
 import { PaymentProvider } from './providers/payment-provider';
-import { lockOrder, SettlementService } from './settlement.service';
+import { SettlementService } from './settlement.service';
 import { WalletService } from './wallet.service';
 
 export interface MpesaCallbackPayload {
@@ -43,7 +43,6 @@ export class PaymentsService {
     private readonly paymentRepository: Repository<Payment>,
     @InjectRepository(Order)
     private readonly orderRepository: Repository<Order>,
-    private readonly configService: ConfigService,
     private readonly usersService: UsersService,
     private readonly referenceService: ReferenceService,
     private readonly provider: PaymentProvider,
@@ -66,47 +65,6 @@ export class PaymentsService {
     throw new BadRequestException(
       'Invalid Kenyan phone number. Use 07XXXXXXXX or 2547XXXXXXXX.',
     );
-  }
-
-  private isMockMode(): boolean {
-    return this.configService.get<string>('mpesa.mode') === 'simulate';
-  }
-
-  async getAccessToken(): Promise<string> {
-    const consumerKey = this.configService.get<string>('mpesa.consumerKey');
-    const consumerSecret = this.configService.get<string>(
-      'mpesa.consumerSecret',
-    );
-
-    if (!consumerKey || !consumerSecret) {
-      throw new BadRequestException(
-        'M-Pesa API credentials are not configured',
-      );
-    }
-
-    const auth = Buffer.from(`${consumerKey}:${consumerSecret}`).toString(
-      'base64',
-    );
-
-    const res = await this.fetchWithRetry(
-      'https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials',
-      {
-        headers: {
-          Authorization: `Basic ${auth}`,
-        },
-      },
-    );
-
-    if (!res.ok) {
-      const errorText = await res.text();
-      this.logger.error(`Failed to fetch Daraja Access Token: ${errorText}`);
-      throw new BadRequestException(
-        'Failed to authenticate with M-Pesa Daraja API',
-      );
-    }
-
-    const data = (await res.json()) as { access_token: string };
-    return data.access_token;
   }
 
   async getWalletBalance(userId: string): Promise<number> {
@@ -365,136 +323,6 @@ export class PaymentsService {
   ): Promise<boolean> {
     const order = await this.orderRepository.findOneBy({ id: orderId });
     return order !== null && canReadOrder(order, user);
-  }
-
-  async triggerB2cRefund(
-    userId: string,
-    amount: number,
-    orderId: string,
-  ): Promise<{ success: boolean; transactionId?: string; error?: string }> {
-    const user = await this.usersService.findById(userId);
-    if (!user || !user.phoneNumber) {
-      return {
-        success: false,
-        error: 'User does not have a registered phone number',
-      };
-    }
-
-    const formattedPhone = this.formatPhoneNumber(user.phoneNumber);
-
-    if (this.isMockMode()) {
-      this.logger.warn(
-        `Entering M-Pesa B2C Refund Simulation for order: ${orderId}, amount: ${amount}`,
-      );
-      const mockB2cReceipt = `B2C_MOCK_${Date.now()}`;
-      return { success: true, transactionId: mockB2cReceipt };
-    }
-
-    try {
-      const token = await this.getAccessToken();
-      const b2cShortcode =
-        this.configService.get<string>('mpesa.b2cShortcode') || '600192';
-      const initiatorName =
-        this.configService.get<string>('mpesa.initiatorName') || 'testapi';
-      const securityCredential =
-        this.configService.get<string>('mpesa.securityCredential') ||
-        'mock_credential';
-      const callbackUrl =
-        this.configService.get<string>('mpesa.b2cCallbackUrl') ||
-        this.configService.get<string>('mpesa.callbackUrl');
-
-      const payload = {
-        InitiatorName: initiatorName,
-        SecurityCredential: securityCredential,
-        CommandID: 'BusinessPayment',
-        Amount: Math.round(amount),
-        PartyA: b2cShortcode,
-        PartyB: formattedPhone,
-        Remarks: `Refund for uncollected items in order ${orderId.substring(0, 8)}`,
-        QueueTimeOutURL: callbackUrl,
-        ResultURL: callbackUrl,
-        Occasion: 'Refund',
-      };
-
-      const res = await this.fetchWithRetry(
-        'https://sandbox.safaricom.co.ke/mpesa/b2c/v1/paymentrequest',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(payload),
-        },
-      );
-
-      if (!res.ok) {
-        const errText = await res.text();
-        this.logger.error(`Daraja B2C Transfer Request Failed: ${errText}`);
-        return { success: false, error: 'Daraja B2C request failed' };
-      }
-
-      const data = (await res.json()) as {
-        ConversationID?: string;
-        OriginatorConversationID?: string;
-        ResponseCode?: string;
-      };
-      if (data.ResponseCode === '0') {
-        return { success: true, transactionId: data.ConversationID };
-      } else {
-        return { success: false, error: 'Daraja B2C rejected request' };
-      }
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      this.logger.error(`Failed to execute B2C M-Pesa refund: ${errMsg}`);
-      return { success: false, error: errMsg };
-    }
-  }
-
-  private async fetchWithRetry(
-    url: string,
-    options: RequestInit,
-    retries = 3,
-    delay = 2000,
-  ): Promise<Response> {
-    try {
-      const controller = new AbortController();
-      const id = setTimeout(() => controller.abort(), 30000); // 30s timeout per attempt
-
-      // Add standard User-Agent to bypass Safaricom WAF / Incapsula challenges
-      const headers = new Headers(options.headers);
-      if (!headers.has('User-Agent')) {
-        headers.set(
-          'User-Agent',
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        );
-      }
-
-      const res = await fetch(url, {
-        ...options,
-        headers,
-        signal: controller.signal,
-      });
-      clearTimeout(id);
-
-      if (!res.ok && retries > 0 && res.status >= 500) {
-        this.logger.warn(
-          `Retrying Daraja API request to ${url}. Attempts remaining: ${retries}`,
-        );
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        return this.fetchWithRetry(url, options, retries - 1, delay * 2);
-      }
-      return res;
-    } catch (err) {
-      if (retries > 0) {
-        this.logger.warn(
-          `Retrying Daraja API request to ${url} due to error: ${err}. Attempts remaining: ${retries}`,
-        );
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        return this.fetchWithRetry(url, options, retries - 1, delay * 2);
-      }
-      throw err;
-    }
   }
 
   async getTransactionHistory(userId: string): Promise<object[]> {

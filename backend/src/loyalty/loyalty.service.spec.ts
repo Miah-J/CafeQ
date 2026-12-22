@@ -157,30 +157,4 @@ describe('LoyaltyService', () => {
       expect(result).toBe(true);
     });
   });
-
-  describe('deductPointsForRefund', () => {
-    it('should freeze account if balance falls below zero after refund deduction', async () => {
-      const mockAccount = { id: 'acc-1', studentId: 'stud-1', pointsBalance: 20, status: 'ACTIVE' };
-      accountRepoMock.findOne.mockResolvedValue(mockAccount);
-      accountRepoMock.save.mockResolvedValue(mockAccount);
-      transactionRepoMock.save.mockResolvedValue({});
-
-      // Create a mock Entity Manager for the transaction run
-      const mockEntityManager: any = {
-        getRepository: jest.fn().mockImplementation((entity) => {
-          if (entity === LoyaltyAccount) return accountRepoMock;
-          if (entity === LoyaltyTransaction) return transactionRepoMock;
-        }),
-        save: jest.fn().mockImplementation((entity, obj) => Promise.resolve(obj)),
-      };
-
-      await service.deductPointsForRefund('stud-1', 30, 'order-1', mockEntityManager);
-      
-      // Verified that account saved with negative balance and frozen state
-      expect(mockEntityManager.save).toHaveBeenCalledWith(LoyaltyAccount, expect.objectContaining({
-        pointsBalance: -10,
-        status: 'FROZEN',
-      }));
-    });
-  });
 });

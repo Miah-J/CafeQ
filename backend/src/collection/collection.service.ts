@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, DataSource } from 'typeorm';
 import { Order } from '../orders/entities/order.entity';
 import { OrderItem } from '../orders/entities/order-item.entity';
+import { lockOrder } from '../orders/order-lock';
 import { ReferenceNumber } from '../orders/entities/reference-number.entity';
 import { Dish } from '../menus/entities/dish.entity';
 import { UsersService } from '../users/users.service';
@@ -92,22 +93,19 @@ export class CollectionService {
     await queryRunner.startTransaction();
 
     try {
-      const item = await queryRunner.manager.findOne(OrderItem, {
+      const found = await queryRunner.manager.findOne(OrderItem, {
         where: { id: orderItemId },
-        relations: { order: true },
       });
+      const order =
+        found && (await lockOrder(queryRunner.manager, found.orderId));
+      const item = order?.items.find((i) => i.id === orderItemId);
 
-      if (!item) {
+      if (!order || !item) {
         throw new NotFoundException(`Order item with ID ${orderItemId} not found`);
       }
 
       if (item.status === 'COLLECTED' || item.status === 'REFUNDED') {
         throw new BadRequestException(`Item has already been processed with status: ${item.status}`);
-      }
-
-      const order = item.order;
-      if (!order) {
-        throw new NotFoundException(`Parent order for item ${orderItemId} not found`);
       }
 
       if (order.status !== 'CONFIRMED' && order.status !== 'PARTIALLY_COLLECTED') {
@@ -120,12 +118,8 @@ export class CollectionService {
       item.status = 'COLLECTED';
       await queryRunner.manager.save(OrderItem, item);
 
-      // 2. Fetch all items in order to check overall status
-      const allItems = await queryRunner.manager.find(OrderItem, {
-        where: { orderId: order.id },
-      });
-
-      const allCollectedOrRefunded = allItems.every(
+      // 2. Check the order as a whole
+      const allCollectedOrRefunded = order.items.every(
         (i) => i.status === 'COLLECTED' || i.status === 'REFUNDED',
       );
 
@@ -138,8 +132,9 @@ export class CollectionService {
       }
 
       if (newOrderStatus !== order.status) {
-        order.status = newOrderStatus;
-        await queryRunner.manager.save(Order, order);
+        await queryRunner.manager.update(Order, order.id, {
+          status: newOrderStatus,
+        });
       }
 
       await queryRunner.commitTransaction();

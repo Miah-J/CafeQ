@@ -6,6 +6,7 @@ import { LoyaltyService } from '../loyalty/loyalty.service';
 import { MenusService } from '../menus/menus.service';
 import { OrderItem } from '../orders/entities/order-item.entity';
 import { Order } from '../orders/entities/order.entity';
+import { lockOrder } from '../orders/order-lock';
 import { ReferenceService } from '../orders/reference.service';
 import { Payment } from './entities/payment.entity';
 import { PaymentProvider, ProviderState } from './providers/payment-provider';
@@ -246,17 +247,4 @@ export class SettlementService {
         );
     }
   }
-}
-
-/** Locks the order row, then loads its items. */
-export async function lockOrder(
-  manager: EntityManager,
-  orderId: string,
-): Promise<Order | null> {
-  const order = await manager.findOne(Order, {
-    where: { id: orderId },
-    lock: { mode: 'pessimistic_write' },
-  });
-  if (order) order.items = await manager.findBy(OrderItem, { orderId });
-  return order;
 }

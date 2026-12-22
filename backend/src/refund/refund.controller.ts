@@ -1,4 +1,10 @@
-import { Controller, Post, Param, UseGuards, HttpException, HttpStatus } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Param,
+  ParseUUIDPipe,
+  UseGuards,
+} from '@nestjs/common';
 import { RefundService } from './refund.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -22,16 +28,12 @@ export class RefundController {
 
   @Post('order/:orderId')
   @Roles('Admin')
-  async refundSingleOrder(@Param('orderId') orderId: string) {
-    try {
-      const stats = await this.refundService.refundSingleOrder(orderId);
-      return {
-        success: true,
-        message: `Order ${orderId} refunded successfully`,
-        stats,
-      };
-    } catch (err: any) {
-      throw new HttpException(err.message || 'Refund failed', HttpStatus.BAD_REQUEST);
-    }
+  async refundSingleOrder(@Param('orderId', ParseUUIDPipe) orderId: string) {
+    const stats = await this.refundService.refundSingleOrder(orderId);
+    return {
+      success: true,
+      message: `Order ${orderId} refunded successfully`,
+      stats,
+    };
   }
 }
