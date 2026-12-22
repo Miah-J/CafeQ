@@ -3,9 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { OrdersService } from './orders.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Order } from './entities/order.entity';
-import { OrderItem } from './entities/order-item.entity';
 import { Dish } from '../menus/entities/dish.entity';
-import { Payment } from '../payments/entities/payment.entity';
 import { MenusService } from '../menus/menus.service';
 import { UsersService } from '../users/users.service';
 import { PaymentsService } from '../payments/payments.service';
@@ -17,9 +15,7 @@ import { LoyaltyService } from '../loyalty/loyalty.service';
 describe('OrdersService', () => {
   let service: OrdersService;
   let orderRepoMock: any;
-  let orderItemRepoMock: any;
   let dishRepoMock: any;
-  let paymentRepoMock: any;
   let menusServiceMock: any;
   let usersServiceMock: any;
   let settlementMock: any;
@@ -27,18 +23,13 @@ describe('OrdersService', () => {
   let dataSourceMock: any;
   let afterCommit: jest.Mock;
   let managerMock: any;
-  let queryRunnerMock: any;
   let loyaltyServiceMock: any;
 
   beforeEach(async () => {
     orderRepoMock = {
       findOne: jest.fn(),
     };
-    orderItemRepoMock = {};
-    dishRepoMock = {};
-    paymentRepoMock = {
-      save: jest.fn((p) => Promise.resolve({ id: 'pay-id', ...p })),
-    };
+    dishRepoMock = { findBy: jest.fn() };
     menusServiceMock = {
       reservePortions: jest.fn(),
       releasePortions: jest.fn(),
@@ -65,30 +56,19 @@ describe('OrdersService', () => {
     };
 
     managerMock = {
-      findOne: jest.fn(),
+      create: jest.fn((_entity, fields) => fields),
       save: jest.fn(),
     };
 
-    queryRunnerMock = {
-      connect: jest.fn(),
-      startTransaction: jest.fn(),
-      commitTransaction: jest.fn(),
-      rollbackTransaction: jest.fn(),
-      release: jest.fn(),
-      manager: managerMock,
-    };
-
     dataSourceMock = {
-      createQueryRunner: jest.fn().mockReturnValue(queryRunnerMock),
+      transaction: jest.fn((work) => work(managerMock)),
     };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         OrdersService,
         { provide: getRepositoryToken(Order), useValue: orderRepoMock },
-        { provide: getRepositoryToken(OrderItem), useValue: orderItemRepoMock },
         { provide: getRepositoryToken(Dish), useValue: dishRepoMock },
-        { provide: getRepositoryToken(Payment), useValue: paymentRepoMock },
         { provide: DataSource, useValue: dataSourceMock },
         { provide: MenusService, useValue: menusServiceMock },
         { provide: UsersService, useValue: usersServiceMock },
@@ -108,13 +88,14 @@ describe('OrdersService', () => {
   describe('createOrder', () => {
     it('should place an order successfully and calculate total amount', async () => {
       // Mock finding dishes
-      managerMock.findOne
-        .mockResolvedValueOnce({ id: 'dish-1', name: 'Pilau', price: 150.0 })
-        .mockResolvedValueOnce({
+      dishRepoMock.findBy.mockResolvedValue([
+        { id: 'dish-1', name: 'Pilau', price: 150.0 },
+        {
           id: 'dish-2',
           name: 'Beef Stew',
           price: 100.0,
-        });
+        },
+      ]);
 
       // Mock portion lock success
       menusServiceMock.reservePortions.mockResolvedValue(true);
@@ -125,6 +106,7 @@ describe('OrdersService', () => {
         userId: 'user-123',
         totalAmount: 400.0, // (150 * 2) + (100 * 1)
         status: 'PENDING',
+        items: [],
       };
       managerMock.save.mockResolvedValue(mockSavedOrder);
 
@@ -136,23 +118,26 @@ describe('OrdersService', () => {
       });
 
       expect(result.id).toBe('order-123');
-      expect(result.totalAmount).toBe(400.0);
-      expect(queryRunnerMock.commitTransaction).toHaveBeenCalled();
+      expect(managerMock.create).toHaveBeenCalledWith(
+        Order,
+        expect.objectContaining({ userId: 'user-123', totalAmount: 400 }),
+      );
     });
 
-    it('should release portions and rollback transaction on portion check failure', async () => {
+    it('should release portions and save nothing when a dish has run out', async () => {
       // Mock first dish succeeds, second fails portion check
-      managerMock.findOne
-        .mockResolvedValueOnce({ id: 'dish-1', name: 'Pilau', price: 150.0 })
-        .mockResolvedValueOnce({
+      dishRepoMock.findBy.mockResolvedValue([
+        { id: 'dish-1', name: 'Pilau', price: 150.0 },
+        {
           id: 'dish-2',
           name: 'Beef Stew',
           price: 100.0,
-        });
+        },
+      ]);
 
       menusServiceMock.reservePortions
         .mockResolvedValueOnce(true) // dish-1 succeeds
-        .mockRejectedValueOnce(new Error('Out of stock')); // dish-2 fails
+        .mockRejectedValueOnce(new BadRequestException('Out of stock')); // dish-2 fails
 
       await expect(
         service.createOrder('user-123', {
@@ -168,7 +153,7 @@ describe('OrdersService', () => {
         'dish-1',
         2,
       );
-      expect(queryRunnerMock.rollbackTransaction).toHaveBeenCalled();
+      expect(dataSourceMock.transaction).not.toHaveBeenCalled();
     });
   });
 
@@ -181,11 +166,13 @@ describe('OrdersService', () => {
         phoneNumber: '0712345678',
       });
 
-      managerMock.findOne.mockResolvedValue({
-        id: 'dish-1',
-        name: 'Pilau',
-        price: 200.0,
-      });
+      dishRepoMock.findBy.mockResolvedValue([
+        {
+          id: 'dish-1',
+          name: 'Pilau',
+          price: 200.0,
+        },
+      ]);
       menusServiceMock.reservePortions.mockResolvedValue(true);
 
       const mockSavedOrder = {
@@ -209,7 +196,6 @@ describe('OrdersService', () => {
       expect(result.paymentStatus).toBe('SUCCESS');
       expect(result.referenceCode).toBe('ABC123');
       expect(afterCommit).toHaveBeenCalledTimes(1);
-      expect(queryRunnerMock.commitTransaction).toHaveBeenCalled();
     });
 
     it('should create an MPESA order with PENDING status and trigger STK push', async () => {
@@ -220,11 +206,13 @@ describe('OrdersService', () => {
         phoneNumber: '0712345678',
       });
 
-      managerMock.findOne.mockResolvedValue({
-        id: 'dish-1',
-        name: 'Ugali',
-        price: 100.0,
-      });
+      dishRepoMock.findBy.mockResolvedValue([
+        {
+          id: 'dish-1',
+          name: 'Ugali',
+          price: 100.0,
+        },
+      ]);
       menusServiceMock.reservePortions.mockResolvedValue(true);
 
       const mockSavedOrder = {
@@ -281,11 +269,13 @@ describe('OrdersService', () => {
     });
 
     it('should create anonymous CASH order without student number', async () => {
-      managerMock.findOne.mockResolvedValue({
-        id: 'dish-1',
-        name: 'Chapati',
-        price: 50.0,
-      });
+      dishRepoMock.findBy.mockResolvedValue([
+        {
+          id: 'dish-1',
+          name: 'Chapati',
+          price: 50.0,
+        },
+      ]);
       menusServiceMock.reservePortions.mockResolvedValue(true);
 
       const mockSavedOrder = {

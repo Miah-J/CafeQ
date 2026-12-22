@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'crypto';
+import { Agent } from 'http';
 import { JwtService } from '@nestjs/jwt';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { SchedulerRegistry } from '@nestjs/schedule';
@@ -160,8 +161,12 @@ export async function startHarness(): Promise<Harness> {
   };
 
   const http = () => request(app.getHttpServer());
-  const withToken = (test: request.Test, token?: string) =>
-    token ? test.set('Authorization', `Bearer ${token}`) : test;
+  // Windows refuses connections when a test opens hundreds at once.
+  const agent = new Agent({ keepAlive: true, maxSockets: 100 });
+  const withToken = (test: request.Test, token?: string) => {
+    void test.agent(agent);
+    return token ? test.set('Authorization', `Bearer ${token}`) : test;
+  };
 
   const harness: Harness = {
     app,
@@ -228,6 +233,7 @@ export async function startHarness(): Promise<Harness> {
     },
 
     async stop() {
+      agent.destroy();
       await app.close();
     },
   };

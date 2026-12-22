@@ -198,7 +198,7 @@ export class PaymentsService {
       await this.requestMoney(payment, phone!);
       return { payment };
     }
-    confirmed!.afterCommit();
+    await confirmed!.afterCommit();
     return { referenceCode: confirmed!.referenceCode };
   }
 

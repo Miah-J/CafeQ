@@ -5,7 +5,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Menu } from './entities/menu.entity';
 import { Dish } from './entities/dish.entity';
 import { OrderItem } from '../orders/entities/order-item.entity';
-import { RedisService } from '../db/redis.service';
+import { StockService } from './stock.service';
 import { BadRequestException } from '@nestjs/common';
 import { KitchenService } from '../kitchen/kitchen.service';
 
@@ -14,8 +14,7 @@ describe('MenusService', () => {
   let menuRepoMock: any;
   let dishRepoMock: any;
   let orderItemRepoMock: any;
-  let redisServiceMock: any;
-  let redisClientMock: any;
+  let stockMock: any;
   let kitchenServiceMock: any;
 
   beforeEach(async () => {
@@ -27,7 +26,9 @@ describe('MenusService', () => {
     };
 
     const executeMock = jest.fn().mockResolvedValue({ affected: 1 });
-    const whereMock = jest.fn().mockImplementation(() => ({ execute: executeMock }));
+    const whereMock = jest
+      .fn()
+      .mockImplementation(() => ({ execute: executeMock }));
     const setMock = jest.fn().mockImplementation(() => ({ where: whereMock }));
     const updateMock = jest.fn().mockImplementation(() => ({ set: setMock }));
 
@@ -45,28 +46,33 @@ describe('MenusService', () => {
     };
 
     const getRawOneMock = jest.fn().mockResolvedValue({ sum: null });
-    const andWhereMock = jest.fn().mockImplementation(() => ({ getRawOne: getRawOneMock }));
-    const whereMockOrderItem = jest.fn().mockImplementation(() => ({ andWhere: andWhereMock }));
-    const innerJoinMock = jest.fn().mockImplementation(() => ({ where: whereMockOrderItem }));
-    const selectMock = jest.fn().mockImplementation(() => ({ innerJoin: innerJoinMock }));
-    const createQueryBuilderMock = jest.fn().mockImplementation(() => ({ select: selectMock }));
+    const andWhereMock = jest
+      .fn()
+      .mockImplementation(() => ({ getRawOne: getRawOneMock }));
+    const whereMockOrderItem = jest
+      .fn()
+      .mockImplementation(() => ({ andWhere: andWhereMock }));
+    const innerJoinMock = jest
+      .fn()
+      .mockImplementation(() => ({ where: whereMockOrderItem }));
+    const selectMock = jest
+      .fn()
+      .mockImplementation(() => ({ innerJoin: innerJoinMock }));
+    const createQueryBuilderMock = jest
+      .fn()
+      .mockImplementation(() => ({ select: selectMock }));
 
     orderItemRepoMock = {
       count: jest.fn(),
       createQueryBuilder: createQueryBuilderMock,
     };
 
-    redisClientMock = {
+    stockMock = {
+      remaining: jest.fn(),
+      countCommitted: jest.fn().mockResolvedValue(0),
+      add: jest.fn(),
       set: jest.fn(),
-      get: jest.fn(),
-      incrby: jest.fn(),
-      decrby: jest.fn(),
-      eval: jest.fn(),
-      del: jest.fn(),
-    };
-
-    redisServiceMock = {
-      getClient: jest.fn().mockReturnValue(redisClientMock),
+      forget: jest.fn(),
     };
 
     kitchenServiceMock = {
@@ -79,7 +85,7 @@ describe('MenusService', () => {
         { provide: getRepositoryToken(Menu), useValue: menuRepoMock },
         { provide: getRepositoryToken(Dish), useValue: dishRepoMock },
         { provide: getRepositoryToken(OrderItem), useValue: orderItemRepoMock },
-        { provide: RedisService, useValue: redisServiceMock },
+        { provide: StockService, useValue: stockMock },
         { provide: KitchenService, useValue: kitchenServiceMock },
       ],
     }).compile();
@@ -142,8 +148,15 @@ describe('MenusService', () => {
         id: 'menu-123',
         isActive: true,
       });
-      dishRepoMock.create.mockReturnValue({ name: 'Pilau', preparedQuantity: 50 });
-      dishRepoMock.save.mockResolvedValue({ id: 'dish-123', name: 'Pilau', preparedQuantity: 50 });
+      dishRepoMock.create.mockReturnValue({
+        name: 'Pilau',
+        preparedQuantity: 50,
+      });
+      dishRepoMock.save.mockResolvedValue({
+        id: 'dish-123',
+        name: 'Pilau',
+        preparedQuantity: 50,
+      });
 
       const result = await service.addDish('menu-123', {
         name: 'Pilau',
@@ -153,15 +166,12 @@ describe('MenusService', () => {
 
       expect(result.id).toBe('dish-123');
       expect(dishRepoMock.save).toHaveBeenCalled();
-      expect(redisClientMock.set).toHaveBeenCalledWith(
-        'dish:availability:dish-123',
-        50,
-      );
+      expect(stockMock.set).toHaveBeenCalledWith('dish-123', 50);
     });
   });
 
   describe('publishMenu', () => {
-    it('should activate menu and load portion counts to Redis', async () => {
+    it('should activate menu and rebuild the portion counts', async () => {
       const dishes = [
         { id: 'dish-1', name: 'Pilau', preparedQuantity: 50, isSoldOut: false },
         {
@@ -188,17 +198,10 @@ describe('MenusService', () => {
         { isActive: true },
         { isActive: false },
       );
-      expect(redisClientMock.set).toHaveBeenCalledTimes(2);
-      expect(redisClientMock.set).toHaveBeenNthCalledWith(
-        1,
-        'dish:availability:dish-1',
-        50,
-      );
-      expect(redisClientMock.set).toHaveBeenNthCalledWith(
-        2,
-        'dish:availability:dish-2',
-        30,
-      );
+      for (const dish of dishes) {
+        expect(stockMock.forget).toHaveBeenCalledWith(dish.id);
+        expect(stockMock.remaining).toHaveBeenCalledWith(dish);
+      }
       expect(result.isActive).toBe(true);
     });
   });
@@ -220,10 +223,7 @@ describe('MenusService', () => {
       const result = await service.markDishSoldOut('dish-123');
 
       expect(dishRepoMock.save).toHaveBeenCalled();
-      expect(redisClientMock.set).toHaveBeenCalledWith(
-        'dish:availability:dish-123',
-        0,
-      );
+      expect(stockMock.set).toHaveBeenCalledWith('dish-123', 0);
       expect(result.isSoldOut).toBe(true);
     });
   });
@@ -251,19 +251,15 @@ describe('MenusService', () => {
         isActive: true,
         dishes,
       });
-      redisClientMock.get
-        .mockResolvedValueOnce('45')
-        .mockResolvedValueOnce(null);
+      stockMock.remaining.mockResolvedValueOnce(45).mockResolvedValueOnce(0);
 
       const result = await service.getActiveMenu();
 
       expect(result.id).toBe('menu-123');
       expect(result.dishes[0].liveQuantity).toBe(45);
-      expect(result.dishes[1].liveQuantity).toBe(30);
-      expect(redisClientMock.set).toHaveBeenCalledWith(
-        'dish:availability:dish-2',
-        30,
-      );
+      expect(result.dishes[0].isSoldOut).toBe(false);
+      expect(result.dishes[1].isSoldOut).toBe(true);
+      expect(dishRepoMock.save).not.toHaveBeenCalled();
     });
 
     it('should filter dishes by dietary tags in memory', async () => {
@@ -288,7 +284,7 @@ describe('MenusService', () => {
         isActive: true,
         dishes,
       });
-      redisClientMock.get.mockResolvedValueOnce('45');
+      stockMock.remaining.mockResolvedValueOnce(45);
 
       const result = await service.getActiveMenu(['Halal']);
 
@@ -297,57 +293,39 @@ describe('MenusService', () => {
     });
   });
 
-  describe('reservePortions', () => {
-    it('should atomically reserve portions using eval code', async () => {
-      redisClientMock.eval.mockResolvedValue(40);
-
-      const result = await service.reservePortions('dish-1', 10);
-      expect(result).toBe(40);
-      expect(redisClientMock.eval).toHaveBeenCalled();
-    });
-
-    it('should reload from DB and retry if Redis key does not exist', async () => {
-      redisClientMock.eval.mockResolvedValueOnce(-1).mockResolvedValueOnce(35);
-
+  describe('editDish', () => {
+    const activeDish = (fields: object) =>
       dishRepoMock.findOne.mockResolvedValue({
         id: 'dish-1',
-        name: 'Pilau',
         preparedQuantity: 50,
-        isSoldOut: false,
         menu: { isActive: true },
+        ...fields,
       });
 
-      const result = await service.reservePortions('dish-1', 15);
-      expect(result).toBe(35);
-      expect(redisClientMock.set).toHaveBeenCalledWith(
-        'dish:availability:dish-1',
-        50,
+    beforeEach(() => {
+      dishRepoMock.save.mockImplementation((dish: any) =>
+        Promise.resolve(dish),
       );
     });
 
-    it('should throw BadRequestException if portions are insufficient', async () => {
-      redisClientMock.eval.mockResolvedValue(-2);
-      dishRepoMock.findOne.mockResolvedValue({
-        id: 'dish-1',
-        name: 'Pilau',
-      });
+    it('adds portions on top of the live count', async () => {
+      activeDish({ isSoldOut: true });
+      stockMock.remaining.mockResolvedValue(0);
 
-      await expect(service.reservePortions('dish-1', 100)).rejects.toThrow(
-        BadRequestException,
-      );
+      const result = await service.editDish('dish-1', { addedQuantity: 20 });
+
+      expect(result.preparedQuantity).toBe(70);
+      expect(result.isSoldOut).toBe(false);
+      expect(stockMock.add).toHaveBeenCalledWith('dish-1', 20);
     });
-  });
 
-  describe('releasePortions', () => {
-    it('should release portions back to Redis', async () => {
-      redisClientMock.incrby.mockResolvedValue(55);
+    it('counts held portions when the prepared quantity changes', async () => {
+      activeDish({ isSoldOut: false });
+      stockMock.countCommitted.mockResolvedValue(12);
 
-      const result = await service.releasePortions('dish-1', 5);
-      expect(result).toBe(55);
-      expect(redisClientMock.incrby).toHaveBeenCalledWith(
-        'dish:availability:dish-1',
-        5,
-      );
+      await service.editDish('dish-1', { preparedQuantity: 40 });
+
+      expect(stockMock.set).toHaveBeenCalledWith('dish-1', 28);
     });
   });
 
@@ -361,9 +339,11 @@ describe('MenusService', () => {
 
       const result = await service.deleteDish('dish-123');
 
-      expect(orderItemRepoMock.count).toHaveBeenCalledWith({ where: { dishId: 'dish-123' } });
+      expect(orderItemRepoMock.count).toHaveBeenCalledWith({
+        where: { dishId: 'dish-123' },
+      });
       expect(dishRepoMock.remove).toHaveBeenCalled();
-      expect(redisClientMock.del).toHaveBeenCalledWith('dish:availability:dish-123');
+      expect(stockMock.forget).toHaveBeenCalledWith('dish-123');
       expect(result.message).toBe('Dish removed successfully');
     });
 
@@ -374,7 +354,9 @@ describe('MenusService', () => {
       });
       orderItemRepoMock.count.mockResolvedValue(5);
 
-      await expect(service.deleteDish('dish-123')).rejects.toThrow(BadRequestException);
+      await expect(service.deleteDish('dish-123')).rejects.toThrow(
+        BadRequestException,
+      );
       expect(dishRepoMock.remove).not.toHaveBeenCalled();
     });
   });

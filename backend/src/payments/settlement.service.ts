@@ -13,7 +13,7 @@ import { PaymentProvider, ProviderState } from './providers/payment-provider';
 import { WalletService } from './wallet.service';
 
 type FinalState = Exclude<ProviderState, { state: 'PENDING' }>;
-type AfterCommit = () => void;
+type AfterCommit = () => void | Promise<void>;
 
 const BATCH_SIZE = 10;
 
@@ -80,7 +80,7 @@ export class SettlementService {
         ? this.complete(manager, payment, order, receipt)
         : this.fail(manager, payment, order, result.reason);
     });
-    afterCommit?.();
+    await afterCommit?.();
   }
 
   /** Marks a fully paid order as confirmed inside the caller's transaction. */
@@ -165,6 +165,27 @@ export class SettlementService {
     }
   }
 
+  /**
+   * Cancels an order nobody paid for. While a prompt is still open the order
+   * waits, unless evenIfPaying is set.
+   */
+  async expireOrder(orderId: string, evenIfPaying: boolean): Promise<boolean> {
+    const items = await this.dataSource.transaction(async (manager) => {
+      const order = await lockOrder(manager, orderId);
+      if (order?.status !== 'PENDING') return null;
+      const paying = await manager.existsBy(Payment, {
+        orderId,
+        kind: 'ORDER',
+        status: 'PENDING',
+      });
+      if (paying && !evenIfPaying) return null;
+      await this.cancelOrder(manager, order, 'EXPIRED');
+      return order.items;
+    });
+    if (items) await this.releasePortions(items);
+    return items !== null;
+  }
+
   private async complete(
     manager: EntityManager,
     payment: Payment,
@@ -175,8 +196,12 @@ export class SettlementService {
     payment.receiptNumber = receipt ?? null;
     await manager.save(payment);
 
-    if (order) {
+    if (order?.status === 'PENDING') {
       return (await this.confirmOrder(manager, order)).afterCommit;
+    }
+    if (order) {
+      await this.keepLateMoney(manager, payment);
+      return null;
     }
     if (payment.userId) {
       await this.wallet.credit(
@@ -187,6 +212,25 @@ export class SettlementService {
       );
     }
     return null;
+  }
+
+  /** The order is gone, so its money goes to the wallet. */
+  private async keepLateMoney(
+    manager: EntityManager,
+    payment: Payment,
+  ): Promise<void> {
+    const { userId, orderId } = payment;
+    const amount = Number(payment.amount);
+    if (!userId) return;
+    await this.wallet.credit(manager, userId, amount, `late:${payment.id}`);
+    await manager.save(Payment, {
+      orderId,
+      userId,
+      amount,
+      kind: 'REFUND',
+      method: 'WALLET',
+      status: 'COMPLETED',
+    });
   }
 
   private async fail(
@@ -208,7 +252,7 @@ export class SettlementService {
   private async cancelOrder(
     manager: EntityManager,
     order: Order,
-    status: 'FAILED',
+    status: 'FAILED' | 'EXPIRED',
   ): Promise<void> {
     await manager.update(Order, order.id, { status });
     const walletParts = await manager.findBy(Payment, {
@@ -238,13 +282,15 @@ export class SettlementService {
     }
   }
 
-  private releasePortions(items: OrderItem[]): void {
+  private async releasePortions(items: OrderItem[]): Promise<void> {
     for (const { dishId, quantity } of items) {
-      this.menusService
-        .releasePortions(dishId, quantity)
-        .catch((error: Error) =>
-          this.logger.error(`Could not release portions: ${error.message}`),
+      try {
+        await this.menusService.releasePortions(dishId, quantity);
+      } catch (error) {
+        this.logger.error(
+          `Could not release portions: ${(error as Error).message}`,
         );
+      }
     }
   }
 }

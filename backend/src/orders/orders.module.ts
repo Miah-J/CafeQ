@@ -5,6 +5,7 @@ import { OrdersController } from './orders.controller';
 import { Order } from './entities/order.entity';
 import { OrderItem } from './entities/order-item.entity';
 import { ReferenceNumber } from './entities/reference-number.entity';
+import { ReservationExpiryService } from './reservation-expiry.service';
 import { ReferenceService } from './reference.service';
 import { Payment } from '../payments/entities/payment.entity';
 import { Dish } from '../menus/entities/dish.entity';
@@ -32,7 +33,7 @@ import { LoyaltyModule } from '../loyalty/loyalty.module';
     forwardRef(() => PaymentsModule),
   ],
   controllers: [OrdersController],
-  providers: [OrdersService, ReferenceService],
+  providers: [OrdersService, ReferenceService, ReservationExpiryService],
   exports: [OrdersService, ReferenceService, TypeOrmModule],
 })
 export class OrdersModule {}

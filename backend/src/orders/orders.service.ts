@@ -6,10 +6,14 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { Order } from './entities/order.entity';
 import { OrderItem } from './entities/order-item.entity';
-import { CreateOrderDto, CreateCashierOrderDto } from './dto/orders.dto';
+import {
+  CreateCashierOrderDto,
+  CreateOrderDto,
+  CreateOrderItemDto,
+} from './dto/orders.dto';
 import { MenusService } from '../menus/menus.service';
 import { Dish } from '../menus/entities/dish.entity';
 import { Payment } from '../payments/entities/payment.entity';
@@ -24,12 +28,8 @@ export class OrdersService {
   constructor(
     @InjectRepository(Order)
     private readonly orderRepository: Repository<Order>,
-    @InjectRepository(OrderItem)
-    private readonly orderItemRepository: Repository<OrderItem>,
     @InjectRepository(Dish)
     private readonly dishRepository: Repository<Dish>,
-    @InjectRepository(Payment)
-    private readonly paymentRepository: Repository<Payment>,
     private readonly dataSource: DataSource,
     private readonly menusService: MenusService,
     private readonly usersService: UsersService,
@@ -40,117 +40,32 @@ export class OrdersService {
     private readonly loyaltyService: LoyaltyService,
   ) {}
 
-  async createOrder(
-    userId: string | null,
-    dto: CreateOrderDto,
-  ): Promise<Order> {
-    if (!dto.items || dto.items.length === 0) {
-      throw new BadRequestException('Order must contain at least one item');
-    }
-
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    const reservedPortions: Array<{ dishId: string; quantity: number }> = [];
-
-    try {
-      let totalAmount = 0;
-      const orderItemsToSave: OrderItem[] = [];
-
-      const dbOrder = new Order();
-      dbOrder.userId = userId;
-      dbOrder.status = 'PENDING';
-      dbOrder.totalAmount = 0;
-
-      for (const item of dto.items) {
-        const dish = await queryRunner.manager.findOne(Dish, {
-          where: { id: item.dishId },
-        });
-        if (!dish) {
-          throw new NotFoundException(`Dish with ID ${item.dishId} not found`);
-        }
-
-        try {
-          await this.menusService.reservePortions(item.dishId, item.quantity);
-          reservedPortions.push({
-            dishId: item.dishId,
-            quantity: item.quantity,
-          });
-        } catch (error: any) {
-          throw new BadRequestException(
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-            error.message ||
-              `Insufficient portion availability for dish: ${dish.name}`,
+  async createOrder(userId: string, dto: CreateOrderDto): Promise<Order> {
+    const points = dto.pointsToRedeem ?? 0;
+    return this.withPortions(dto.items, (items, total) =>
+      this.dataSource.transaction(async (manager) => {
+        if (points > 0) {
+          await this.loyaltyService.checkRedemptionEligibility(
+            userId,
+            points,
+            total,
+            manager,
           );
         }
-
-        const unitPrice = Number(dish.price);
-        totalAmount += unitPrice * item.quantity;
-
-        const dbItem = new OrderItem();
-        dbItem.dishId = item.dishId;
-        dbItem.quantity = item.quantity;
-        dbItem.unitPrice = unitPrice;
-        dbItem.status = 'PENDING';
-        dbItem.order = dbOrder;
-
-        orderItemsToSave.push(dbItem);
-      }
-
-      dbOrder.totalAmount = totalAmount;
-      dbOrder.items = orderItemsToSave;
-
-      let pointsToRedeem = 0;
-      if (dto.pointsToRedeem && dto.pointsToRedeem > 0) {
-        if (!userId) {
-          throw new BadRequestException(
-            'Anonymous users cannot redeem loyalty points',
-          );
-        }
-        await this.loyaltyService.checkRedemptionEligibility(
+        const order = await this.saveOrder(manager, items, {
           userId,
-          dto.pointsToRedeem,
-          totalAmount,
-          queryRunner.manager,
-        );
-        pointsToRedeem = dto.pointsToRedeem;
-      }
-
-      dbOrder.pointsRedeemed = pointsToRedeem;
-      dbOrder.totalAmount = totalAmount - pointsToRedeem;
-
-      const savedOrder = await queryRunner.manager.save(Order, dbOrder);
-
-      if (pointsToRedeem > 0 && userId) {
+          totalAmount: total - points,
+          pointsRedeemed: points,
+        });
         await this.loyaltyService.redeemPoints(
           userId,
-          pointsToRedeem,
-          savedOrder.id,
-          queryRunner.manager,
+          points,
+          order.id,
+          manager,
         );
-      }
-
-      await queryRunner.commitTransaction();
-
-      if (savedOrder.items) {
-        savedOrder.items.forEach((item) => {
-          delete (item as Partial<OrderItem>).order;
-        });
-      }
-
-      return savedOrder;
-    } catch (err) {
-      await queryRunner.rollbackTransaction();
-
-      for (const res of reservedPortions) {
-        await this.menusService.releasePortions(res.dishId, res.quantity);
-      }
-
-      throw err;
-    } finally {
-      await queryRunner.release();
-    }
+        return order;
+      }),
+    );
   }
 
   async createCashierOrder(
@@ -161,129 +76,42 @@ export class OrdersService {
     referenceCode?: string;
     paymentStatus: 'SUCCESS' | 'PENDING';
   }> {
-    if (!dto.items || dto.items.length === 0) {
-      throw new BadRequestException('Order must contain at least one item');
-    }
-
-    // If MPESA is selected, a student number is mandatory (need a phone number)
     if (dto.paymentMethod === 'MPESA' && !dto.studentNumber) {
       throw new BadRequestException(
         'Student number is required for M-Pesa payments so we can send the STK push to their phone.',
       );
     }
+    const userId = await this.studentIdOf(dto.studentNumber);
 
-    // Resolve student if provided
-    let studentUserId: string | null = null;
-    if (dto.studentNumber) {
-      const student = await this.usersService.findStudentByNumber(
-        dto.studentNumber,
-      );
-      if (!student) {
-        throw new NotFoundException(
-          `Student with number ${dto.studentNumber} not found`,
-        );
-      }
-      studentUserId = student.id;
-    }
-
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    const reservedPortions: Array<{ dishId: string; quantity: number }> = [];
-    let savedOrder: Order;
-    let confirmed: Awaited<
-      ReturnType<SettlementService['confirmOrder']>
-    > | null = null;
-
-    try {
-      let totalAmount = 0;
-      const orderItemsToSave: OrderItem[] = [];
-
-      const dbOrder = new Order();
-      dbOrder.userId = studentUserId;
-      dbOrder.placedBy = cashierId;
-      dbOrder.status = 'PENDING';
-      dbOrder.totalAmount = 0;
-
-      for (const item of dto.items) {
-        const dish = await queryRunner.manager.findOne(Dish, {
-          where: { id: item.dishId },
-        });
-        if (!dish) {
-          throw new NotFoundException(`Dish with ID ${item.dishId} not found`);
-        }
-
-        try {
-          await this.menusService.reservePortions(item.dishId, item.quantity);
-          reservedPortions.push({
-            dishId: item.dishId,
-            quantity: item.quantity,
+    const { order, confirmed } = await this.withPortions(
+      dto.items,
+      (items, total) =>
+        this.dataSource.transaction(async (manager) => {
+          const order = await this.saveOrder(manager, items, {
+            userId,
+            placedBy: cashierId,
+            totalAmount: total,
           });
-        } catch (error: any) {
-          throw new BadRequestException(
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-            error.message ||
-              `Insufficient portion availability for dish: ${dish.name}`,
-          );
-        }
+          if (dto.paymentMethod !== 'CASH') return { order, confirmed: null };
 
-        const unitPrice = Number(dish.price);
-        totalAmount += unitPrice * item.quantity;
-
-        const dbItem = new OrderItem();
-        dbItem.dishId = item.dishId;
-        dbItem.quantity = item.quantity;
-        dbItem.unitPrice = unitPrice;
-        dbItem.status = 'PENDING';
-        dbItem.order = dbOrder;
-
-        orderItemsToSave.push(dbItem);
-      }
-
-      dbOrder.totalAmount = totalAmount;
-      dbOrder.items = orderItemsToSave;
-
-      savedOrder = await queryRunner.manager.save(Order, dbOrder);
-
-      if (dto.paymentMethod === 'CASH') {
-        // Record CASH payment as COMPLETED immediately
-        const payment = new Payment();
-        payment.orderId = savedOrder.id;
-        payment.userId = studentUserId;
-        payment.amount = totalAmount;
-        payment.method = 'CASH';
-        payment.status = 'COMPLETED';
-        payment.kind = 'ORDER';
-        await queryRunner.manager.save(Payment, payment);
-        confirmed = await this.settlement.confirmOrder(
-          queryRunner.manager,
-          savedOrder,
-        );
-        savedOrder.status = 'CONFIRMED';
-      }
-
-      await queryRunner.commitTransaction();
-    } catch (err) {
-      await queryRunner.rollbackTransaction();
-
-      for (const res of reservedPortions) {
-        await this.menusService.releasePortions(res.dishId, res.quantity);
-      }
-
-      throw err;
-    } finally {
-      await queryRunner.release();
-    }
-
-    savedOrder.items.forEach((item) => {
-      delete (item as Partial<OrderItem>).order;
-    });
+          await manager.save(Payment, {
+            orderId: order.id,
+            userId,
+            amount: total,
+            kind: 'ORDER',
+            method: 'CASH',
+            status: 'COMPLETED',
+          });
+          const confirmed = await this.settlement.confirmOrder(manager, order);
+          order.status = 'CONFIRMED';
+          return { order, confirmed };
+        }),
+    );
 
     if (confirmed) {
-      confirmed.afterCommit();
+      await confirmed.afterCommit();
       return {
-        order: savedOrder,
+        order,
         referenceCode: confirmed.referenceCode,
         paymentStatus: 'SUCCESS',
       };
@@ -291,8 +119,73 @@ export class OrdersService {
 
     // The order is saved by now. If the prompt cannot be sent, the payment
     // service fails the order and releases its portions.
-    await this.paymentsService.triggerStkPush(savedOrder.id, studentUserId!);
-    return { order: savedOrder, paymentStatus: 'PENDING' };
+    await this.paymentsService.triggerStkPush(order.id, userId!);
+    return { order, paymentStatus: 'PENDING' };
+  }
+
+  /**
+   * Reserves the portions, then runs the work that saves the order. Nothing is
+   * reserved inside a transaction: that takes a second database connection,
+   * and ten orders at once would each wait for one the others hold.
+   */
+  private async withPortions<T>(
+    wanted: CreateOrderItemDto[],
+    save: (items: Array<Partial<OrderItem>>, total: number) => Promise<T>,
+  ): Promise<T> {
+    if (!wanted?.length) {
+      throw new BadRequestException('Order must contain at least one item');
+    }
+    const dishes = await this.dishRepository.findBy({
+      id: In(wanted.map((item) => item.dishId)),
+    });
+    const items = wanted.map(({ dishId, quantity }) => {
+      const dish = dishes.find(({ id }) => id === dishId);
+      if (!dish) {
+        throw new NotFoundException(`Dish with ID ${dishId} not found`);
+      }
+      return { dishId, quantity, unitPrice: Number(dish.price) };
+    });
+
+    const reserved: typeof items = [];
+    try {
+      for (const item of items) {
+        await this.menusService.reservePortions(item.dishId, item.quantity);
+        reserved.push(item);
+      }
+      return await save(
+        items,
+        items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
+      );
+    } catch (error) {
+      for (const { dishId, quantity } of reserved) {
+        await this.menusService.releasePortions(dishId, quantity);
+      }
+      throw error;
+    }
+  }
+
+  private async saveOrder(
+    manager: EntityManager,
+    items: Array<Partial<OrderItem>>,
+    fields: Partial<Order>,
+  ): Promise<Order> {
+    const order = await manager.save(
+      manager.create(Order, { ...fields, status: 'PENDING', items }),
+    );
+    // Each item points back at the order, which cannot be sent as JSON.
+    order.items.forEach((item) => delete (item as Partial<OrderItem>).order);
+    return order;
+  }
+
+  private async studentIdOf(studentNumber?: string): Promise<string | null> {
+    if (!studentNumber) return null;
+    const student = await this.usersService.findStudentByNumber(studentNumber);
+    if (!student) {
+      throw new NotFoundException(
+        `Student with number ${studentNumber} not found`,
+      );
+    }
+    return student.id;
   }
 
   async getOrderForUser(orderId: string, user: PublicUser): Promise<Order> {

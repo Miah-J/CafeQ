@@ -28,8 +28,7 @@ export class OrdersController {
     @CurrentUser() user: PublicUser,
     @Body() dto: CreateOrderDto,
   ) {
-    const userId = user ? user.id : null;
-    return this.ordersService.createOrder(userId, dto);
+    return this.ordersService.createOrder(user.id, dto);
   }
 
   @Get(':id')
