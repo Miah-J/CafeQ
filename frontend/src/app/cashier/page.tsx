@@ -673,7 +673,7 @@ export default function CashierWorkspace() {
                     <input
                       id="studentNumberInput"
                       type="text"
-                      placeholder="e.g. STR001"
+                      placeholder="e.g. 12345"
                       value={studentNumberInput}
                       onChange={(e) => setStudentNumberInput(e.target.value)}
                       onKeyDown={(e) => e.key === "Enter" && void handleStudentLookup()}

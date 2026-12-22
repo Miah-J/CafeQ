@@ -196,7 +196,7 @@ export default function Register() {
                     required
                     value={studentNumber}
                     onChange={(e) => setStudentNumber(e.target.value)}
-                    placeholder="e.g. SU-12345"
+                    placeholder="e.g. 12345"
                     style={{ width: "100%", padding: "12px 20px", border: "1px solid rgba(114, 106, 99, 0.3)", borderRadius: "30px", fontSize: "13px", outline: "none", backgroundColor: "transparent", color: "#726a63" }}
                   />
                 </div>
