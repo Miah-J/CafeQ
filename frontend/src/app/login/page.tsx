@@ -115,6 +115,9 @@ export default function Login() {
             >
               {loading ? "Authenticating..." : "Sign In"}
             </button>
+            <Link href="/forgot-password" style={{ textAlign: "center", fontSize: "12px", fontWeight: "700", color: "#b7786b" }}>
+              Forgot your password?
+            </Link>
           </form>
 
           <div style={{ marginTop: "30px", textAlign: "center", fontSize: "12px", borderTop: "1px solid rgba(114, 106, 99, 0.15)", paddingTop: "25px" }}>
