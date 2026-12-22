@@ -8,6 +8,7 @@ import {
   AlertTriangle, 
   Info 
 } from "lucide-react";
+import { io, Socket } from "socket.io-client";
 
 
 interface Dish {
@@ -59,6 +60,7 @@ interface OrderSuccessDetail {
 const DIETARY_FILTERS = ["Halal", "Vegetarian", "Vegan", "Gluten-Free", "Dairy-Free"];
 
 export default function MenuBrowsing() {
+  const socketRef = useRef<Socket | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [sortOption, setSortOption] = useState<string>("featured");
@@ -220,8 +222,6 @@ export default function MenuBrowsing() {
     void fetchWalletBalance();
     void fetchLoyaltyStatus();
 
-
-
     const fetchMenu = async () => {
       try {
         const res = await fetch(`http://localhost:3001/menus/active`, {
@@ -267,7 +267,50 @@ export default function MenuBrowsing() {
     void fetchMenu();
     const interval = setInterval(fetchMenu, 5000);
 
-    return () => clearInterval(interval);
+    // Establish WebSocket Connection to /kitchen namespace
+    socketRef.current = io("http://localhost:3001/kitchen");
+
+    socketRef.current.on("connect", () => {
+      console.log("Connected to /kitchen websocket namespace");
+    });
+
+    socketRef.current.on("dish:updated", (data: any) => {
+      const incomingDishId = data.dishId || data.dish_id;
+      const incomingCount = data.confirmedOrderCount !== undefined ? data.confirmedOrderCount : data.confirmed_order_count;
+      const incomingPrepared = data.preparedQuantity !== undefined ? data.preparedQuantity : data.prepared_quantity;
+      const incomingSoldOut = data.isSoldOut !== undefined ? data.isSoldOut : data.is_sold_out;
+
+      if (!incomingDishId) return;
+
+      setMenu((prevMenu) => {
+        if (!prevMenu) return prevMenu;
+
+        const updatedDishes = prevMenu.dishes.map((dish) => {
+          if (dish.id === incomingDishId) {
+            const liveQty = Math.max(0, (incomingPrepared ?? dish.preparedQuantity) - (incomingCount ?? 0));
+            return {
+              ...dish,
+              preparedQuantity: incomingPrepared ?? dish.preparedQuantity,
+              liveQuantity: liveQty,
+              isSoldOut: incomingSoldOut ?? (liveQty <= 0),
+            };
+          }
+          return dish;
+        });
+
+        return {
+          ...prevMenu,
+          dishes: updatedDishes,
+        };
+      });
+    });
+
+    return () => {
+      clearInterval(interval);
+      if (socketRef.current) {
+        socketRef.current.disconnect();
+      }
+    };
   }, [router]);
 
   const toggleTag = (tag: string) => {
