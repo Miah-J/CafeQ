@@ -6,6 +6,7 @@ import { Payment } from '../payments/entities/payment.entity';
 import { Wallet } from '../payments/entities/wallet.entity';
 import { PaymentsModule } from '../payments/payments.module';
 import { LoyaltyModule } from '../loyalty/loyalty.module';
+import { MenusModule } from '../menus/menus.module';
 import { RefundService } from './refund.service';
 import { RefundController } from './refund.controller';
 
@@ -14,6 +15,7 @@ import { RefundController } from './refund.controller';
     TypeOrmModule.forFeature([Order, OrderItem, Payment, Wallet]),
     PaymentsModule,
     LoyaltyModule,
+    MenusModule,
   ],
   controllers: [RefundController],
   providers: [RefundService],

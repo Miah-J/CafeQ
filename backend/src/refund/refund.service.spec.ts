@@ -8,6 +8,7 @@ import { Wallet } from '../payments/entities/wallet.entity';
 import { PaymentsService } from '../payments/payments.service';
 import { DataSource } from 'typeorm';
 import { LoyaltyService } from '../loyalty/loyalty.service';
+import { MenusService } from '../menus/menus.service';
 
 describe('RefundService', () => {
   let service: RefundService;
@@ -20,6 +21,7 @@ describe('RefundService', () => {
   let managerMock: any;
   let queryRunnerMock: any;
   let loyaltyServiceMock: any;
+  let menusServiceMock: any;
 
   beforeEach(async () => {
     orderRepoMock = {
@@ -35,6 +37,10 @@ describe('RefundService', () => {
 
     loyaltyServiceMock = {
       deductPointsForRefund: jest.fn(),
+    };
+
+    menusServiceMock = {
+      releasePortions: jest.fn().mockResolvedValue(10),
     };
 
     managerMock = {
@@ -66,6 +72,7 @@ describe('RefundService', () => {
         { provide: PaymentsService, useValue: paymentsServiceMock },
         { provide: DataSource, useValue: dataSourceMock },
         { provide: LoyaltyService, useValue: loyaltyServiceMock },
+        { provide: MenusService, useValue: menusServiceMock },
       ],
     }).compile();
 

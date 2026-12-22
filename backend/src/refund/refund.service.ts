@@ -8,6 +8,7 @@ import { Payment } from '../payments/entities/payment.entity';
 import { Wallet } from '../payments/entities/wallet.entity';
 import { PaymentsService } from '../payments/payments.service';
 import { LoyaltyService } from '../loyalty/loyalty.service';
+import { MenusService } from '../menus/menus.service';
 
 @Injectable()
 export class RefundService {
@@ -25,6 +26,7 @@ export class RefundService {
     private readonly paymentsService: PaymentsService,
     private readonly dataSource: DataSource,
     private readonly loyaltyService: LoyaltyService,
+    private readonly menusService: MenusService,
   ) {}
 
   // Runs at 11:59 PM every day (end-of-day refund for uncollected orders)
@@ -81,13 +83,14 @@ export class RefundService {
           continue;
         }
 
-        // Calculate refund total for uncollected items
+        // Calculate refund total for uncollected items and release portions
         for (const item of activeUncollected) {
           const itemAmount = Number(item.unitPrice) * item.quantity;
           orderRefundTotal += itemAmount;
 
           item.status = 'REFUNDED';
           refundedItemsCount++;
+          await this.menusService.releasePortions(item.dishId, item.quantity);
         }
 
         if (orderRefundTotal > 0) {
@@ -271,6 +274,7 @@ export class RefundService {
         orderRefundTotal += itemAmount;
         item.status = 'REFUNDED';
         refundedItemsCount++;
+        await this.menusService.releasePortions(item.dishId, item.quantity);
       }
 
       if (orderRefundTotal > 0) {
