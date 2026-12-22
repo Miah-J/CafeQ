@@ -224,9 +224,10 @@ export async function startHarness(): Promise<Harness> {
         `SELECT tablename AS name FROM pg_tables
          WHERE schemaname = 'public' AND tablename <> 'migrations'`,
       );
-      await db.query(
-        `TRUNCATE ${tables.map((t) => `"${t.name}"`).join(', ')} CASCADE`,
-      );
+      const truncate = `TRUNCATE ${tables.map((t) => `"${t.name}"`).join(', ')} CASCADE`;
+      // The last test may still be reading for a live update, which can
+      // deadlock with this.
+      await db.query(truncate).catch(() => db.query(truncate));
       await redis.flushdb();
       outbox.length = 0;
       menuId = undefined;

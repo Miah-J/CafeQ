@@ -114,8 +114,8 @@ export default function AdminAnalytics() {
     const token = sessionStorage.getItem("token");
     try {
       const params = new URLSearchParams({
-        startDate: new Date(startDate).toISOString(),
-        endDate: new Date(endDate + "T23:59:59.999Z").toISOString(),
+        startDate: new Date(startDate + "T00:00:00+03:00").toISOString(),
+        endDate: new Date(endDate + "T23:59:59.999+03:00").toISOString(),
         granularity,
       });
 
@@ -252,8 +252,8 @@ export default function AdminAnalytics() {
     const token = sessionStorage.getItem("token");
     try {
       const params = new URLSearchParams({
-        startDate: new Date(startDate).toISOString(),
-        endDate: new Date(endDate + "T23:59:59.999Z").toISOString(),
+        startDate: new Date(startDate + "T00:00:00+03:00").toISOString(),
+        endDate: new Date(endDate + "T23:59:59.999+03:00").toISOString(),
       });
 
       const res = await fetch(`http://localhost:3001/analytics/export-csv?${params.toString()}`, {
@@ -290,7 +290,7 @@ export default function AdminAnalytics() {
   const isPaymentSplitEmpty = !data?.payment?.mpesaSplit || data.payment.mpesaSplit.length === 0;
   const isFailureReasonsEmpty = !data?.payment?.failureReasons || data.payment.failureReasons.length === 0;
   const isPickupRateEmpty = !data?.fulfillment?.pickupRate || data.fulfillment.pickupRate.length === 0;
-  const isFulfillmentTrendEmpty = !data?.fulfillment?.prepTimeTrend || data.fulfillment.prepTimeTrend.length === 0;
+  const isFulfillmentTrendEmpty = !data?.fulfillment?.waitTimeTrend || data.fulfillment.waitTimeTrend.length === 0;
   const isUserSplitEmpty = !data?.behavior?.userSplit || data.behavior.userSplit.length === 0;
   const isFunnelEmpty = !data?.behavior?.funnel || data.behavior.funnel.every((f: any) => f.value === 0);
   const isInventoryEmpty = !data?.inventory || data.inventory.length === 0;
@@ -450,13 +450,13 @@ export default function AdminAnalytics() {
             <KpiCard
               title="Today's Revenue"
               value={`KES ${(data?.kpi?.todayRevenue || 0).toLocaleString()}`}
-              subtitle="Confirmed M-Pesa / Wallet sales"
+              subtitle="Paid orders minus refunds"
               loading={isKpiLoading}
             />
             <KpiCard
               title="Today's Orders"
               value={data?.kpi?.todayOrders || 0}
-              subtitle="Total active pre-orders placed"
+              subtitle="All orders placed today"
               loading={isKpiLoading}
             />
             <KpiCard
@@ -881,13 +881,13 @@ export default function AdminAnalytics() {
             </ChartCard>
 
             <ChartCard
-              title="Daily Kitchen Prep vs Collection Wait Time"
-              subtitle="Average portion prep time (kitchen ready) vs customer wait time (pickup completion) in minutes"
+              title="Daily Collection Wait Time"
+              subtitle="Average minutes from placing an order to collecting it"
               loading={loading}
               isEmpty={isFulfillmentTrendEmpty}
             >
               <ResponsiveContainer width="100%" height={220}>
-                <LineChart data={data?.fulfillment?.prepTimeTrend}>
+                <LineChart data={data?.fulfillment?.waitTimeTrend}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(114, 106, 99, 0.1)" />
                   <XAxis
                     dataKey="date"
@@ -901,9 +901,7 @@ export default function AdminAnalytics() {
                   <YAxis label={{ value: "Minutes", angle: -90, position: "insideLeft", style: { fontSize: "10px", fill: "rgba(114, 106, 99, 0.6)" } }} stroke="rgba(114, 106, 99, 0.5)" style={{ fontSize: "10px" }} />
                   <Tooltip contentStyle={{ fontSize: "11px" }} />
                   <Legend wrapperStyle={{ fontSize: "10px" }} />
-                  <Line type="monotone" dataKey="avgPrepTime" name="Prep Time (Min)" stroke={COLOR_PRIMARY} strokeWidth={2} />
-                  {/* Align wait time series by matching date key */}
-                  <Line type="monotone" data={data?.fulfillment?.waitTimeTrend} dataKey="avgWaitTime" name="Customer Wait Time (Min)" stroke={COLOR_ACCENT} strokeWidth={2} />
+                  <Line type="monotone" dataKey="avgWaitTime" name="Customer Wait Time (Min)" stroke={COLOR_ACCENT} strokeWidth={2} />
                 </LineChart>
               </ResponsiveContainer>
             </ChartCard>
@@ -940,13 +938,13 @@ export default function AdminAnalytics() {
 
             <ChartCard
               title="Check-Out Conversion Funnel"
-              subtitle="Customer progression from menu browsing to checkout completion"
+              subtitle="Orders that reached each step, from placing to collecting"
               loading={loading}
               isEmpty={isFunnelEmpty}
             >
               <ResponsiveContainer width="100%" height={220}>
                 <FunnelChart>
-                  <Tooltip formatter={(value) => `${value} events`} contentStyle={{ fontSize: "11px" }} />
+                  <Tooltip formatter={(value) => `${value} orders`} contentStyle={{ fontSize: "11px" }} />
                   <Funnel
                     dataKey="value"
                     data={data?.behavior?.funnel}

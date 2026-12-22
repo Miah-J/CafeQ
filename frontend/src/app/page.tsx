@@ -175,11 +175,6 @@ export default function LandingPage() {
         <div className="stats-bar">
           <div className="stats-container">
             <div className="stat-card">
-              <span className="stat-number">&lt; 1 minute</span>
-              <span className="stat-label">Average Pickup Time</span>
-            </div>
-            <div className="stat-divider"></div>
-            <div className="stat-card">
               <span className="stat-number">10 pts</span>
               <span className="stat-label">Per KES 100 Spent</span>
             </div>
@@ -289,7 +284,7 @@ export default function LandingPage() {
             <div className="benefit-badge">CafeQ Loyalty</div>
             <h3 className="benefit-title">Student Loyalty Tiers</h3>
             <p className="benefit-desc">
-              Earn points with every bite! Collect points on every order to automatically level up through Bronze, Silver, and Gold status levels. Higher tiers unlock early menu access and priority collection speed.
+              Earn points with every bite! Collect points on every order to automatically level up through Bronze, Silver, and Gold status levels.
             </p>
             <div className="benefit-highlight">1 Point Earned for every KES 10 spent</div>
           </div>
@@ -299,7 +294,7 @@ export default function LandingPage() {
             <p className="benefit-desc">
               Keep your dining funds in one place. Pre-load your digital wallet with M-Pesa for instant one-click cafeteria checkouts, bypass processing network delays, and receive instant cash refunds.
             </p>
-            <div className="benefit-highlight">Zero checkout fees & instant refunds</div>
+            <div className="benefit-highlight">Uncollected meals are refunded to your wallet</div>
           </div>
         </div>
       </section>
