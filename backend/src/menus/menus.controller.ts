@@ -17,12 +17,16 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
-import { extname } from 'path';
+import { ConfigService } from '@nestjs/config';
+import { memoryStorage } from 'multer';
+import { MAX_IMAGE_BYTES, saveImage } from './image-upload';
 
 @Controller('menus')
 export class MenusController {
-  constructor(private readonly menusService: MenusService) {}
+  constructor(
+    private readonly menusService: MenusService,
+    private readonly config: ConfigService,
+  ) {}
 
   @Post()
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -89,7 +93,10 @@ export class MenusController {
   @Patch(':menuId')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('Admin')
-  async updateMenu(@Param('menuId') menuId: string, @Body() dto: CreateMenuDto) {
+  async updateMenu(
+    @Param('menuId') menuId: string,
+    @Body() dto: CreateMenuDto,
+  ) {
     return this.menusService.updateMenu(menuId, dto);
   }
 
@@ -105,21 +112,16 @@ export class MenusController {
   @Roles('Admin')
   @UseInterceptors(
     FileInterceptor('image', {
-      storage: diskStorage({
-        destination: './uploads',
-        filename: (req, file, cb) => {
-          const uniqueSuffix =
-            Date.now() + '-' + Math.round(Math.random() * 1e9);
-          const ext = extname(file.originalname);
-          cb(null, `${uniqueSuffix}${ext}`);
-        },
-      }),
+      storage: memoryStorage(),
+      limits: { fileSize: MAX_IMAGE_BYTES },
     }),
   )
   async uploadImage(@UploadedFile() file: Express.Multer.File) {
     if (!file) {
       return { imageUrl: null };
     }
-    return { imageUrl: `http://localhost:3001/uploads/${file.filename}` };
+    const filename = await saveImage(file.buffer);
+    const origin = this.config.getOrThrow<string>('api.publicUrl');
+    return { imageUrl: `${origin}/uploads/${filename}` };
   }
 }
