@@ -46,10 +46,14 @@ export class MenusService {
     if (!menu) {
       throw new NotFoundException(`Menu with ID ${menuId} not found`);
     }
+
+    const isLow = dto.preparedQuantity > 0 && dto.preparedQuantity <= 15;
     const dish = this.dishRepository.create({
       ...dto,
       menuId,
-      isSoldOut: false,
+      isSoldOut: dto.preparedQuantity <= 0,
+      soldOutAt: dto.preparedQuantity <= 0 ? new Date() : null,
+      lowStockAt: isLow ? new Date() : null,
     });
     const savedDish = await this.dishRepository.save(dish);
 
@@ -71,50 +75,87 @@ export class MenusService {
       throw new NotFoundException(`Dish with ID ${dishId} not found`);
     }
 
-    const oldQuantity = dish.preparedQuantity;
-    Object.assign(dish, dto);
+    // 1. Calculate confirmed orders count for this dish
+    const result = await this.orderItemRepository
+      .createQueryBuilder('oi')
+      .select('SUM(oi.quantity)', 'sum')
+      .innerJoin('oi.order', 'o')
+      .where('oi.dishId = :dishId', { dishId: dish.id })
+      .andWhere('o.status IN (:...statuses)', {
+        statuses: ['CONFIRMED', 'PARTIALLY_COLLECTED', 'COLLECTED'],
+      })
+      .getRawOne<{ sum: string | null }>();
+    const count = result?.sum ? parseInt(result.sum, 10) : 0;
 
+    let newPreparedQuantity = dish.preparedQuantity;
+    let remaining = 0;
+
+    if (dto.addedQuantity !== undefined) {
+      newPreparedQuantity = dish.preparedQuantity + dto.addedQuantity;
+      
+      const redis = this.redisService.getClient();
+      const key = `dish:availability:${dish.id}`;
+      const liveVal = await redis.get(key);
+      let currentLive = 0;
+      if (liveVal !== null) {
+        currentLive = parseInt(liveVal, 10);
+        if (isNaN(currentLive)) {
+          currentLive = Math.max(0, dish.preparedQuantity - count);
+        }
+      } else {
+        currentLive = Math.max(0, dish.preparedQuantity - count);
+      }
+      remaining = Math.max(0, currentLive + dto.addedQuantity);
+      dish.preparedQuantity = newPreparedQuantity;
+    } else {
+      newPreparedQuantity = dto.preparedQuantity !== undefined ? dto.preparedQuantity : dish.preparedQuantity;
+      remaining = Math.max(0, newPreparedQuantity - count);
+    }
+
+    // 2. Adjust isSoldOut, soldOutAt and lowStockAt based on either explicit flag or portion adjustment
     if (dto.isSoldOut !== undefined) {
+      dish.isSoldOut = dto.isSoldOut;
       if (dto.isSoldOut) {
         dish.soldOutAt = new Date();
+        dish.lowStockAt = null;
       } else {
         dish.soldOutAt = null;
+        const testRemaining = dto.addedQuantity !== undefined ? remaining : Math.max(0, newPreparedQuantity - count);
+        if (testRemaining > 0 && testRemaining <= 15) {
+          dish.lowStockAt = dish.lowStockAt || new Date();
+        } else {
+          dish.lowStockAt = null;
+        }
+      }
+    } else {
+      if (remaining <= 0) {
+        dish.isSoldOut = true;
+        dish.soldOutAt = new Date();
+        dish.lowStockAt = null;
+      } else if (remaining <= 15) {
+        dish.isSoldOut = false;
+        dish.soldOutAt = null;
+        dish.lowStockAt = dish.lowStockAt || new Date();
+      } else {
+        dish.isSoldOut = false;
+        dish.soldOutAt = null;
+        dish.lowStockAt = null;
       }
     }
 
+    // 3. Assign other fields (destructuring addedQuantity so it is not copied to the entity) and save
+    const { addedQuantity, ...otherDto } = dto;
+    Object.assign(dish, otherDto);
     const savedDish = await this.dishRepository.save(dish);
 
     if (dish.menu.isActive) {
       const redis = this.redisService.getClient();
       const key = `dish:availability:${dish.id}`;
 
-      if (dto.preparedQuantity !== undefined) {
-        const delta = dto.preparedQuantity - oldQuantity;
-        if (delta > 0) {
-          await redis.incrby(key, delta);
-        } else if (delta < 0) {
-          await redis.decrby(key, Math.abs(delta));
-        }
-      }
-
-      if (dto.isSoldOut !== undefined) {
-        if (dto.isSoldOut) {
-          await redis.set(key, 0);
-        } else {
-          // Re-calculate remaining capacity based on confirmed orders
-          const result = await this.orderItemRepository
-            .createQueryBuilder('oi')
-            .select('SUM(oi.quantity)', 'sum')
-            .innerJoin('oi.order', 'o')
-            .where('oi.dishId = :dishId', { dishId: dish.id })
-            .andWhere('o.status IN (:...statuses)', {
-              statuses: ['CONFIRMED', 'PARTIALLY_COLLECTED', 'COLLECTED'],
-            })
-            .getRawOne<{ sum: string | null }>();
-          const count = result?.sum ? parseInt(result.sum, 10) : 0;
-          const remaining = Math.max(0, dish.preparedQuantity - count);
-          await redis.set(key, remaining);
-        }
+      if (dish.isSoldOut) {
+        await redis.set(key, 0);
+      } else {
+        await redis.set(key, remaining);
       }
 
       void this.kitchenService.triggerDishUpdate(dish.id);
@@ -253,11 +294,53 @@ export class MenusService {
       const liveVal = await redis.get(key);
 
       let liveQuantity: number;
-      if (liveVal === null) {
-        liveQuantity = dish.isSoldOut ? 0 : dish.preparedQuantity;
+      if (liveVal === null || liveVal === 'NaN') {
+        const result = await this.orderItemRepository
+          .createQueryBuilder('oi')
+          .select('SUM(oi.quantity)', 'sum')
+          .innerJoin('oi.order', 'o')
+          .where('oi.dishId = :dishId', { dishId: dish.id })
+          .andWhere('o.status IN (:...statuses)', {
+            statuses: ['CONFIRMED', 'PARTIALLY_COLLECTED', 'COLLECTED'],
+          })
+          .getRawOne<{ sum: string | null }>();
+        const count = result?.sum ? parseInt(result.sum, 10) : 0;
+        liveQuantity = dish.isSoldOut ? 0 : Math.max(0, (dish.preparedQuantity || 0) - count);
         await redis.set(key, liveQuantity);
       } else {
         liveQuantity = parseInt(liveVal, 10);
+        if (isNaN(liveQuantity)) {
+          const result = await this.orderItemRepository
+            .createQueryBuilder('oi')
+            .select('SUM(oi.quantity)', 'sum')
+            .innerJoin('oi.order', 'o')
+            .where('oi.dishId = :dishId', { dishId: dish.id })
+            .andWhere('o.status IN (:...statuses)', {
+              statuses: ['CONFIRMED', 'PARTIALLY_COLLECTED', 'COLLECTED'],
+            })
+            .getRawOne<{ sum: string | null }>();
+          const count = result?.sum ? parseInt(result.sum, 10) : 0;
+          liveQuantity = dish.isSoldOut ? 0 : Math.max(0, (dish.preparedQuantity || 0) - count);
+          await redis.set(key, liveQuantity);
+        }
+      }
+
+      if (dish.isSoldOut && liveQuantity > 0) {
+        dish.isSoldOut = false;
+        dish.soldOutAt = null;
+        if (liveQuantity <= 15) {
+          dish.lowStockAt = dish.lowStockAt || new Date();
+        } else {
+          dish.lowStockAt = null;
+        }
+        await this.dishRepository.save(dish);
+        void this.kitchenService.triggerDishUpdate(dish.id);
+      } else if (!dish.isSoldOut && liveQuantity <= 0) {
+        dish.isSoldOut = true;
+        dish.soldOutAt = dish.soldOutAt || new Date();
+        dish.lowStockAt = null;
+        await this.dishRepository.save(dish);
+        void this.kitchenService.triggerDishUpdate(dish.id);
       }
 
       dishesWithLiveQuantity.push({
@@ -274,28 +357,27 @@ export class MenusService {
   }
 
   private async updateThresholdTimestamps(dishId: string, remainingQty: number) {
+    const dish = await this.dishRepository.findOne({ where: { id: dishId } });
+    if (!dish) return;
+
     if (remainingQty <= 0) {
-      await this.dishRepository
-        .createQueryBuilder()
-        .update(Dish)
-        .set({ soldOutAt: new Date(), isSoldOut: true })
-        .where('id = :id AND sold_out_at IS NULL', { id: dishId })
-        .execute();
+      dish.isSoldOut = true;
+      if (!dish.soldOutAt) {
+        dish.soldOutAt = new Date();
+      }
+      dish.lowStockAt = null;
     } else if (remainingQty <= 15) {
-      await this.dishRepository
-        .createQueryBuilder()
-        .update(Dish)
-        .set({ lowStockAt: new Date(), soldOutAt: null, isSoldOut: false })
-        .where('id = :id AND low_stock_at IS NULL', { id: dishId })
-        .execute();
+      dish.isSoldOut = false;
+      dish.soldOutAt = null;
+      if (!dish.lowStockAt) {
+        dish.lowStockAt = new Date();
+      }
     } else {
-      await this.dishRepository
-        .createQueryBuilder()
-        .update(Dish)
-        .set({ lowStockAt: null, soldOutAt: null, isSoldOut: false })
-        .where('id = :id', { id: dishId })
-        .execute();
+      dish.isSoldOut = false;
+      dish.soldOutAt = null;
+      dish.lowStockAt = null;
     }
+    await this.dishRepository.save(dish);
   }
 
   async reservePortions(dishId: string, quantity: number): Promise<number> {
@@ -344,6 +426,7 @@ export class MenusService {
         );
       }
       await this.updateThresholdTimestamps(dishId, retryCode);
+      void this.kitchenService.triggerDishUpdate(dishId);
       return retryCode;
     }
 
@@ -356,6 +439,7 @@ export class MenusService {
     }
 
     await this.updateThresholdTimestamps(dishId, code);
+    void this.kitchenService.triggerDishUpdate(dishId);
     return code;
   }
 
@@ -364,14 +448,49 @@ export class MenusService {
     const key = `dish:availability:${dishId}`;
     const result = await redis.incrby(key, quantity);
     await this.updateThresholdTimestamps(dishId, result);
+    void this.kitchenService.triggerDishUpdate(dishId);
     return result;
   }
 
   async getAllMenus(): Promise<Menu[]> {
-    return this.menuRepository.find({
+    const menus = await this.menuRepository.find({
       order: { publishDate: 'DESC' },
       relations: { dishes: true },
     });
+
+    const redis = this.redisService.getClient();
+    for (const menu of menus) {
+      if (menu.isActive) {
+        for (const dish of menu.dishes) {
+          const key = `dish:availability:${dish.id}`;
+          const liveVal = await redis.get(key);
+          if (liveVal !== null) {
+            const liveQuantity = parseInt(liveVal, 10);
+            if (!isNaN(liveQuantity)) {
+              if (dish.isSoldOut && liveQuantity > 0) {
+                dish.isSoldOut = false;
+                dish.soldOutAt = null;
+                if (liveQuantity <= 15) {
+                  dish.lowStockAt = dish.lowStockAt || new Date();
+                } else {
+                  dish.lowStockAt = null;
+                }
+                await this.dishRepository.save(dish);
+                void this.kitchenService.triggerDishUpdate(dish.id);
+              } else if (!dish.isSoldOut && liveQuantity <= 0) {
+                dish.isSoldOut = true;
+                dish.soldOutAt = dish.soldOutAt || new Date();
+                dish.lowStockAt = null;
+                await this.dishRepository.save(dish);
+                void this.kitchenService.triggerDishUpdate(dish.id);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return menus;
   }
 
   async updateMenu(menuId: string, dto: CreateMenuDto): Promise<Menu> {

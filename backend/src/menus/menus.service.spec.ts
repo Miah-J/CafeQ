@@ -44,8 +44,16 @@ describe('MenusService', () => {
       })),
     };
 
+    const getRawOneMock = jest.fn().mockResolvedValue({ sum: null });
+    const andWhereMock = jest.fn().mockImplementation(() => ({ getRawOne: getRawOneMock }));
+    const whereMockOrderItem = jest.fn().mockImplementation(() => ({ andWhere: andWhereMock }));
+    const innerJoinMock = jest.fn().mockImplementation(() => ({ where: whereMockOrderItem }));
+    const selectMock = jest.fn().mockImplementation(() => ({ innerJoin: innerJoinMock }));
+    const createQueryBuilderMock = jest.fn().mockImplementation(() => ({ select: selectMock }));
+
     orderItemRepoMock = {
       count: jest.fn(),
+      createQueryBuilder: createQueryBuilderMock,
     };
 
     redisClientMock = {

@@ -64,6 +64,10 @@ export class UpdateDishDto {
   @IsOptional()
   preparedQuantity?: number;
 
+  @IsNumber()
+  @IsOptional()
+  addedQuantity?: number;
+
   @IsString()
   @IsOptional()
   imageUrl?: string;
