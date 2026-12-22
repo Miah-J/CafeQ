@@ -202,11 +202,14 @@ describe('OrdersService', () => {
       };
       managerMock.save.mockResolvedValue(mockSavedOrder);
 
-      const result = await service.createCashierOrder({
-        studentNumber: 'STR001',
-        paymentMethod: 'CASH',
-        items: [{ dishId: 'dish-1', quantity: 2 }],
-      });
+      const result = await service.createCashierOrder(
+        {
+          studentNumber: 'STR001',
+          paymentMethod: 'CASH',
+          items: [{ dishId: 'dish-1', quantity: 2 }],
+        },
+        'cashier-1',
+      );
 
       expect(result.paymentStatus).toBe('SUCCESS');
       expect(result.referenceCode).toBe('ABC123');
@@ -242,11 +245,14 @@ describe('OrdersService', () => {
       };
       managerMock.save.mockResolvedValue(mockSavedOrder);
 
-      const result = await service.createCashierOrder({
-        studentNumber: 'STR002',
-        paymentMethod: 'MPESA',
-        items: [{ dishId: 'dish-1', quantity: 1 }],
-      });
+      const result = await service.createCashierOrder(
+        {
+          studentNumber: 'STR002',
+          paymentMethod: 'MPESA',
+          items: [{ dishId: 'dish-1', quantity: 1 }],
+        },
+        'cashier-1',
+      );
 
       expect(result.paymentStatus).toBe('PENDING');
       expect(result.referenceCode).toBeUndefined();
@@ -260,20 +266,26 @@ describe('OrdersService', () => {
       usersServiceMock.findStudentByNumber.mockResolvedValue(null);
 
       await expect(
-        service.createCashierOrder({
-          studentNumber: 'INVALID',
-          paymentMethod: 'CASH',
-          items: [{ dishId: 'dish-1', quantity: 1 }],
-        }),
+        service.createCashierOrder(
+          {
+            studentNumber: 'INVALID',
+            paymentMethod: 'CASH',
+            items: [{ dishId: 'dish-1', quantity: 1 }],
+          },
+          'cashier-1',
+        ),
       ).rejects.toThrow(NotFoundException);
     });
 
     it('should throw BadRequestException for MPESA without student number', async () => {
       await expect(
-        service.createCashierOrder({
-          paymentMethod: 'MPESA',
-          items: [{ dishId: 'dish-1', quantity: 1 }],
-        }),
+        service.createCashierOrder(
+          {
+            paymentMethod: 'MPESA',
+            items: [{ dishId: 'dish-1', quantity: 1 }],
+          },
+          'cashier-1',
+        ),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -293,10 +305,13 @@ describe('OrdersService', () => {
       };
       managerMock.save.mockResolvedValue(mockSavedOrder);
 
-      const result = await service.createCashierOrder({
-        paymentMethod: 'CASH',
-        items: [{ dishId: 'dish-1', quantity: 3 }],
-      });
+      const result = await service.createCashierOrder(
+        {
+          paymentMethod: 'CASH',
+          items: [{ dishId: 'dish-1', quantity: 3 }],
+        },
+        'cashier-1',
+      );
 
       expect(result.paymentStatus).toBe('SUCCESS');
       expect(result.referenceCode).toBe('ABC123');

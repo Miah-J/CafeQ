@@ -5,7 +5,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Payment } from './entities/payment.entity';
 import { Order } from '../orders/entities/order.entity';
 import { Wallet } from './entities/wallet.entity';
-import { UsersService } from '../users/users.service';
+import { PublicUser, UsersService } from '../users/users.service';
 import { MenusService } from '../menus/menus.service';
 import { ConfigService } from '@nestjs/config';
 import { ReferenceService } from '../orders/reference.service';
@@ -13,6 +13,8 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { KitchenService } from '../kitchen/kitchen.service';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { DataSource } from 'typeorm';
+
+const student = { id: 'user-123', role: 'Student' } as PublicUser;
 
 describe('PaymentsService', () => {
   let service: PaymentsService;
@@ -147,6 +149,7 @@ describe('PaymentsService', () => {
     it('should throw BadRequestException if order is not PENDING', async () => {
       orderRepoMock.findOne.mockResolvedValue({
         id: 'order-123',
+        userId: 'user-123',
         status: 'CONFIRMED',
       });
 
@@ -160,6 +163,7 @@ describe('PaymentsService', () => {
 
       orderRepoMock.findOne.mockResolvedValue({
         id: 'order-123',
+        userId: 'user-123',
         status: 'PENDING',
         totalAmount: 350.0,
         items: [],
@@ -207,6 +211,7 @@ describe('PaymentsService', () => {
 
       orderRepoMock.findOne.mockResolvedValue({
         id: 'order-123',
+        userId: 'user-123',
         status: 'PENDING',
         items: [],
       });
@@ -246,6 +251,7 @@ describe('PaymentsService', () => {
 
       orderRepoMock.findOne.mockResolvedValue({
         id: 'order-123',
+        userId: 'user-123',
         status: 'PENDING',
         items: [
           { dishId: 'dish-1', quantity: 2 },
@@ -312,6 +318,7 @@ describe('PaymentsService', () => {
     it('should process payment fully covered by wallet', async () => {
       orderRepoMock.findOne.mockResolvedValue({
         id: 'order-123',
+        userId: 'user-123',
         status: 'PENDING',
         totalAmount: 150.0,
         items: [],
@@ -340,6 +347,7 @@ describe('PaymentsService', () => {
 
       orderRepoMock.findOne.mockResolvedValue({
         id: 'order-123',
+        userId: 'user-123',
         status: 'PENDING',
         totalAmount: 500.0,
         items: [],
@@ -459,6 +467,7 @@ describe('PaymentsService', () => {
 
       orderRepoMock.findOne.mockResolvedValue({
         id: 'order-123',
+        userId: 'user-123',
         status: 'PENDING',
         items: [],
       });
@@ -487,11 +496,15 @@ describe('PaymentsService', () => {
     it('should return payment status successfully if payment exists', async () => {
       paymentRepoMock.findOne.mockResolvedValue({
         id: 'payment-123',
+        userId: 'user-123',
         status: 'COMPLETED',
         transactionReference: 'REF-123',
       });
 
-      const status = await service.getPaymentStatusByPaymentId('payment-123');
+      const status = await service.getPaymentStatusByPaymentId(
+        'payment-123',
+        student,
+      );
       expect(status).toEqual({
         status: 'COMPLETED',
         transactionReference: 'REF-123',
@@ -503,7 +516,7 @@ describe('PaymentsService', () => {
       paymentRepoMock.findOne.mockResolvedValue(null);
 
       await expect(
-        service.getPaymentStatusByPaymentId('payment-123'),
+        service.getPaymentStatusByPaymentId('payment-123', student),
       ).rejects.toThrow(NotFoundException);
     });
   });

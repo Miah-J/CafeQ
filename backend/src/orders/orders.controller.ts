@@ -1,11 +1,19 @@
-import { Controller, Post, Get, Body, Param, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Get,
+  Body,
+  Param,
+  ParseUUIDPipe,
+  UseGuards,
+} from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { CreateOrderDto, CreateCashierOrderDto } from './dto/orders.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { DecryptedUser, UsersService } from '../users/users.service';
+import { type PublicUser, UsersService } from '../users/users.service';
 
 @Controller('orders')
 @UseGuards(JwtAuthGuard)
@@ -17,7 +25,7 @@ export class OrdersController {
 
   @Post()
   async createOrder(
-    @CurrentUser() user: DecryptedUser,
+    @CurrentUser() user: PublicUser,
     @Body() dto: CreateOrderDto,
   ) {
     const userId = user ? user.id : null;
@@ -25,8 +33,11 @@ export class OrdersController {
   }
 
   @Get(':id')
-  async getOrderById(@Param('id') id: string) {
-    return this.ordersService.getOrderById(id);
+  async getOrderById(
+    @CurrentUser() user: PublicUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.ordersService.getOrderForUser(id, user);
   }
 
   @Get('student/:studentNumber')
@@ -48,7 +59,10 @@ export class OrdersController {
   @Post('cashier')
   @UseGuards(RolesGuard)
   @Roles('Cashier')
-  async createCashierOrder(@Body() dto: CreateCashierOrderDto) {
-    return this.ordersService.createCashierOrder(dto);
+  async createCashierOrder(
+    @CurrentUser() cashier: PublicUser,
+    @Body() dto: CreateCashierOrderDto,
+  ) {
+    return this.ordersService.createCashierOrder(dto, cashier.id);
   }
 }

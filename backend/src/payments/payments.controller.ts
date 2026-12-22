@@ -4,6 +4,7 @@ import {
   Get,
   Body,
   Param,
+  ParseUUIDPipe,
   UseGuards,
   HttpCode,
   HttpStatus,
@@ -14,7 +15,7 @@ import { PaymentsService } from './payments.service';
 import type { MpesaCallbackPayload } from './payments.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { DecryptedUser } from '../users/users.service';
+import type { PublicUser } from '../users/users.service';
 import { IsUUID, IsNotEmpty } from 'class-validator';
 
 export class TriggerStkPushDto {
@@ -47,7 +48,7 @@ export class PaymentsController {
   @Post('pay')
   @UseGuards(JwtAuthGuard)
   async processPayment(
-    @CurrentUser() user: DecryptedUser,
+    @CurrentUser() user: PublicUser,
     @Body() dto: ProcessPaymentDto,
   ) {
     return this.paymentsService.processPayment(
@@ -61,7 +62,7 @@ export class PaymentsController {
   @Post('stk-push')
   @UseGuards(JwtAuthGuard)
   async triggerStkPush(
-    @CurrentUser() user: DecryptedUser,
+    @CurrentUser() user: PublicUser,
     @Body() dto: TriggerStkPushDto,
   ) {
     return this.paymentsService.triggerStkPush(dto.orderId, user.id);
@@ -70,7 +71,7 @@ export class PaymentsController {
   @Post('wallet/topup')
   @UseGuards(JwtAuthGuard)
   async triggerWalletTopUp(
-    @CurrentUser() user: DecryptedUser,
+    @CurrentUser() user: PublicUser,
     @Body() dto: TopUpWalletDto,
   ) {
     return this.paymentsService.triggerWalletTopUp(user.id, Number(dto.amount));
@@ -78,30 +79,34 @@ export class PaymentsController {
 
   @Get('wallet/balance')
   @UseGuards(JwtAuthGuard)
-  async getWalletBalance(@CurrentUser() user: DecryptedUser) {
+  async getWalletBalance(@CurrentUser() user: PublicUser) {
     const balance = await this.paymentsService.getWalletBalance(user.id);
     return { balance };
   }
 
   @Get('history')
   @UseGuards(JwtAuthGuard)
-  async getTransactionHistory(@CurrentUser() user: DecryptedUser) {
+  async getTransactionHistory(@CurrentUser() user: PublicUser) {
     return this.paymentsService.getTransactionHistory(user.id);
   }
 
   @Get('status/:orderId')
   @UseGuards(JwtAuthGuard)
-  async getPaymentStatus(@Param('orderId') orderId: string) {
-    return this.paymentsService.getPaymentStatus(orderId);
+  async getPaymentStatus(
+    @CurrentUser() user: PublicUser,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ) {
+    return this.paymentsService.getPaymentStatus(orderId, user);
   }
 
   @Get('status/payment/:paymentId')
   @UseGuards(JwtAuthGuard)
-  async getPaymentStatusByPaymentId(@Param('paymentId') paymentId: string) {
-    return this.paymentsService.getPaymentStatusByPaymentId(paymentId);
+  async getPaymentStatusByPaymentId(
+    @CurrentUser() user: PublicUser,
+    @Param('paymentId', ParseUUIDPipe) paymentId: string,
+  ) {
+    return this.paymentsService.getPaymentStatusByPaymentId(paymentId, user);
   }
-
-
 
   @Post('mpesa/callback')
   @HttpCode(HttpStatus.OK)

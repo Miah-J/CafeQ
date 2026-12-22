@@ -11,7 +11,8 @@ import { Payment } from './entities/payment.entity';
 import { Wallet } from './entities/wallet.entity';
 import { Order } from '../orders/entities/order.entity';
 import { ReferenceNumber } from '../orders/entities/reference-number.entity';
-import { UsersService } from '../users/users.service';
+import { PublicUser, UsersService } from '../users/users.service';
+import { canReadOrder } from '../orders/order-access';
 import { MenusService } from '../menus/menus.service';
 import { ReferenceService } from '../orders/reference.service';
 import { KitchenService } from '../kitchen/kitchen.service';
@@ -72,7 +73,7 @@ export class PaymentsService {
       return '254' + cleaned;
     }
     throw new BadRequestException(
-      `Invalid Kenyan phone number format: ${phone}. Standard formats: 07XXXXXXXX, 2547XXXXXXXX.`,
+      'Invalid Kenyan phone number. Use 07XXXXXXXX or 2547XXXXXXXX.',
     );
   }
 
@@ -136,7 +137,7 @@ export class PaymentsService {
       relations: { items: true },
     });
 
-    if (!order) {
+    if (!order || order.userId !== userId) {
       throw new NotFoundException(`Order with ID ${orderId} not found`);
     }
 
@@ -405,7 +406,7 @@ export class PaymentsService {
       relations: { items: true },
     });
 
-    if (!order) {
+    if (!order || order.userId !== userId) {
       throw new NotFoundException(`Order with ID ${orderId} not found`);
     }
 
@@ -843,7 +844,18 @@ export class PaymentsService {
 
 
 
-  async getPaymentStatus(orderId: string): Promise<{
+  private async canReadPaymentsOf(
+    orderId: string,
+    user: PublicUser,
+  ): Promise<boolean> {
+    const order = await this.orderRepository.findOneBy({ id: orderId });
+    return order !== null && canReadOrder(order, user);
+  }
+
+  async getPaymentStatus(
+    orderId: string,
+    user: PublicUser,
+  ): Promise<{
     status: string;
     transactionReference: string | null;
     referenceCode?: string | null;
@@ -853,7 +865,7 @@ export class PaymentsService {
       order: { createdAt: 'DESC' },
     });
 
-    if (!payment) {
+    if (!payment || !(await this.canReadPaymentsOf(orderId, user))) {
       throw new NotFoundException(
         `No payment logs found for order ID: ${orderId}`,
       );
@@ -872,7 +884,10 @@ export class PaymentsService {
     };
   }
 
-  async getPaymentStatusByPaymentId(paymentId: string): Promise<{
+  async getPaymentStatusByPaymentId(
+    paymentId: string,
+    user: PublicUser,
+  ): Promise<{
     status: string;
     transactionReference: string | null;
     referenceCode?: string | null;
@@ -881,7 +896,13 @@ export class PaymentsService {
       where: { id: paymentId },
     });
 
-    if (!payment) {
+    const readable =
+      payment !== null &&
+      (payment.userId === user.id ||
+        user.role === 'Admin' ||
+        (payment.orderId !== null &&
+          (await this.canReadPaymentsOf(payment.orderId, user))));
+    if (!payment || !readable) {
       throw new NotFoundException(
         `No payment log found for payment ID: ${paymentId}`,
       );

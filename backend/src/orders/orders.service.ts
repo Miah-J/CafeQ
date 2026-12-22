@@ -13,7 +13,8 @@ import { CreateOrderDto, CreateCashierOrderDto } from './dto/orders.dto';
 import { MenusService } from '../menus/menus.service';
 import { Dish } from '../menus/entities/dish.entity';
 import { Payment } from '../payments/entities/payment.entity';
-import { UsersService } from '../users/users.service';
+import { PublicUser, UsersService } from '../users/users.service';
+import { canReadOrder } from './order-access';
 import { ReferenceService } from './reference.service';
 import { PaymentsService } from '../payments/payments.service';
 import { KitchenService } from '../kitchen/kitchen.service';
@@ -104,7 +105,9 @@ export class OrdersService {
       let pointsToRedeem = 0;
       if (dto.pointsToRedeem && dto.pointsToRedeem > 0) {
         if (!userId) {
-          throw new BadRequestException('Anonymous users cannot redeem loyalty points');
+          throw new BadRequestException(
+            'Anonymous users cannot redeem loyalty points',
+          );
         }
         await this.loyaltyService.checkRedemptionEligibility(
           userId,
@@ -151,7 +154,10 @@ export class OrdersService {
     }
   }
 
-  async createCashierOrder(dto: CreateCashierOrderDto): Promise<{
+  async createCashierOrder(
+    dto: CreateCashierOrderDto,
+    cashierId: string,
+  ): Promise<{
     order: Order;
     referenceCode?: string;
     paymentStatus: 'SUCCESS' | 'PENDING';
@@ -193,6 +199,7 @@ export class OrdersService {
 
       const dbOrder = new Order();
       dbOrder.userId = studentUserId;
+      dbOrder.placedBy = cashierId;
       dbOrder.status = dto.paymentMethod === 'CASH' ? 'CONFIRMED' : 'PENDING';
       dbOrder.totalAmount = 0;
 
@@ -305,12 +312,13 @@ export class OrdersService {
     }
   }
 
-  async getOrderById(orderId: string): Promise<Order> {
+  async getOrderForUser(orderId: string, user: PublicUser): Promise<Order> {
     const order = await this.orderRepository.findOne({
       where: { id: orderId },
       relations: { items: true },
     });
-    if (!order) {
+    // The same answer for a missing order, so ids cannot be probed.
+    if (!order || !canReadOrder(order, user)) {
       throw new NotFoundException(`Order with ID ${orderId} not found`);
     }
     return order;

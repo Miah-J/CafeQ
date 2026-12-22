@@ -18,6 +18,10 @@ export class Order {
   @Column({ name: 'user_id', type: 'uuid', nullable: true })
   userId: string | null;
 
+  /** The cashier who rang up a counter order; null when ordered online. */
+  @Column({ name: 'placed_by', type: 'uuid', nullable: true })
+  placedBy: string | null;
+
   @Column({ type: 'decimal', name: 'total_amount', precision: 10, scale: 2 })
   totalAmount: number;
 
