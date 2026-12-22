@@ -30,6 +30,8 @@ export interface MpesaCallbackPayload {
 
 export interface PaymentStatus {
   status: string;
+  /** Null for a top-up. */
+  orderStatus: string | null;
   transactionReference: string | null;
   referenceCode: string | null;
 }
@@ -129,6 +131,11 @@ export class PaymentsService {
         const order = await lockOrder(manager, orderId);
         if (!order || order.userId !== userId) {
           throw new NotFoundException(`Order with ID ${orderId} not found`);
+        }
+        if (order.status === 'EXPIRED') {
+          throw new BadRequestException(
+            'Your order expired before it was paid. Please order again.',
+          );
         }
         if (order.status !== 'PENDING') {
           throw new BadRequestException(
@@ -310,8 +317,12 @@ export class PaymentsService {
     const reference = current.orderId
       ? await this.referenceService.getReferenceByOrderId(current.orderId)
       : null;
+    const order = current.orderId
+      ? await this.orderRepository.findOneBy({ id: current.orderId })
+      : null;
     return {
       status: current.status,
+      orderStatus: order?.status ?? null,
       transactionReference: publicReference(current),
       referenceCode: reference?.referenceCode ?? null,
     };
@@ -365,6 +376,7 @@ function toPaymentView(payment: Payment) {
   return {
     id: payment.id,
     orderId: payment.orderId ?? null,
+    kind: payment.kind,
     amount: Number(payment.amount),
     method: payment.method,
     status: payment.status,

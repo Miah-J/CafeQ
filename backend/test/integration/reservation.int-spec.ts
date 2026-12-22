@@ -126,6 +126,27 @@ describe('portion reservations', () => {
     expect(await balanceOf(s)).toBe(250);
   });
 
+  it('tells the student that the order expired', async () => {
+    const s = await h.student();
+    const dish = await h.dish({ price: 250, portions: 50 });
+    const order = await h.order(s.token, dish.id);
+    await pay(s, order.id, 'MPESA');
+    await expiry.expireStale(minutesFromNow(31));
+
+    const status = await h.get(`/payments/status/${order.id}`, s.token);
+    expect(status.body).toMatchObject({ orderStatus: 'EXPIRED' });
+    const again = await h
+      .post(
+        '/payments/pay',
+        { orderId: order.id, method: 'MPESA', useWallet: false },
+        s.token,
+      )
+      .expect(400);
+    expect((again.body as { message: string }).message).toBe(
+      'Your order expired before it was paid. Please order again.',
+    );
+  });
+
   it('returns points and wallet money once on expiry', async () => {
     const s = await h.student({ balance: 100, points: 60 });
     const dish = await h.dish({ price: 300, portions: 50 });

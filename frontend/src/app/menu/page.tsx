@@ -467,6 +467,84 @@ export default function MenuBrowsing() {
     }
   };
 
+  const pollPayment = (orderId: string, totalAmount: number) => {
+    const token = sessionStorage.getItem("token");
+    setPaymentStatus("PENDING");
+
+    let pollAttempts = 0;
+    const interval = setInterval(async () => {
+      pollAttempts++;
+      if (pollAttempts > 30) {
+        clearInterval(interval);
+        setPaymentStatus("TIMEOUT");
+        return;
+      }
+
+      try {
+        const statusRes = await fetch(`http://localhost:3001/payments/status/${orderId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!statusRes.ok) return;
+        const statusData = await statusRes.json();
+
+        if (statusData.orderStatus === "EXPIRED") {
+          clearInterval(interval);
+          setPaymentStatus("FAILED");
+          setPaymentError(
+            statusData.status === "COMPLETED"
+              ? "Your order expired before the payment arrived. The money is in your wallet."
+              : "Your order expired before it was paid. Please order again. If you did pay, the money goes to your wallet."
+          );
+        } else if (statusData.status === "COMPLETED") {
+          clearInterval(interval);
+          setMpesaReceipt(statusData.transactionReference || "N/A");
+          setPaymentStatus("SUCCESS");
+          setOrderSuccess({
+            id: orderId,
+            status: "CONFIRMED",
+            totalAmount,
+            referenceCode: statusData.referenceCode,
+            items: [],
+          });
+          setCart([]);
+          setPointsToRedeemInput("");
+        } else if (statusData.status === "FAILED") {
+          clearInterval(interval);
+          setPaymentStatus("FAILED");
+          setPaymentError("Payment failed or was cancelled.");
+        } else {
+          return;
+        }
+        void fetchWalletBalance();
+        void fetchLoyaltyStatus();
+      } catch {
+        // The next attempt retries
+      }
+    }, 2000);
+
+    setPollIntervalId(interval);
+  };
+
+  // A failed payment cancels its order, so trying again places a new one.
+  const retryPayment = async () => {
+    const token = sessionStorage.getItem("token");
+    if (!token || !pendingOrderId) return;
+    try {
+      const res = await fetch(`http://localhost:3001/orders/${pendingOrderId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const order = await res.json();
+      if (res.ok && order.status === "PENDING") {
+        await processCheckoutPayment(pendingOrderId, Number(order.totalAmount), useWallet);
+        return;
+      }
+    } catch {
+      // Falls through to a new order, which reports any connection problem
+    }
+    setPaymentStatus("IDLE");
+    await handleCheckout();
+  };
+
   const processCheckoutPayment = async (orderId: string, totalAmount: number, useWalletEnabled: boolean) => {
     const token = sessionStorage.getItem("token");
     if (!token) return;
@@ -510,53 +588,7 @@ export default function MenuBrowsing() {
         void fetchWalletBalance();
         void fetchLoyaltyStatus();
       } else {
-        let pollAttempts = 0;
-        const interval = setInterval(async () => {
-          pollAttempts++;
-          if (pollAttempts > 30) {
-            clearInterval(interval);
-            setPaymentStatus("TIMEOUT");
-            return;
-          }
-
-          try {
-            const statusRes = await fetch(`http://localhost:3001/payments/status/${orderId}`, {
-              headers: {
-                Authorization: `Bearer ${token}`,
-              },
-            });
-            const statusData = await statusRes.json();
-
-            if (statusRes.ok) {
-              if (statusData.status === "COMPLETED") {
-                clearInterval(interval);
-                setMpesaReceipt(statusData.transactionReference || "MOCK-REF");
-                setPaymentStatus("SUCCESS");
-                setOrderSuccess({
-                  id: orderId,
-                  status: "CONFIRMED",
-                  totalAmount,
-                  referenceCode: statusData.referenceCode,
-                  items: [],
-                });
-                setCart([]);
-                setPointsToRedeemInput("");
-                void fetchWalletBalance();
-                void fetchLoyaltyStatus();
-              } else if (statusData.status === "FAILED") {
-                clearInterval(interval);
-                setPaymentStatus("FAILED");
-                setPaymentError("Payment failed or was cancelled.");
-                void fetchWalletBalance();
-                void fetchLoyaltyStatus();
-              }
-            }
-          } catch {
-            // Ignore polling errors
-          }
-        }, 2000);
-
-        setPollIntervalId(interval);
+        pollPayment(orderId, totalAmount);
       }
     } catch (err) {
       setPaymentStatus("FAILED");
@@ -1280,6 +1312,7 @@ export default function MenuBrowsing() {
             <div style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
               {transactionHistory.map((tx) => {
                 const isTopUp = !tx.orderId;
+                const isRefund = tx.kind === "REFUND";
                 const statusColor = tx.status === "COMPLETED" ? "#10B981" : tx.status === "PENDING" ? "#C48000" : "#DC2626";
                 const statusBg = tx.status === "COMPLETED" ? "rgba(16, 185, 129, 0.08)" : tx.status === "PENDING" ? "rgba(196, 128, 0, 0.08)" : "rgba(220, 38, 38, 0.08)";
                 const statusBorder = tx.status === "COMPLETED" ? "rgba(16, 185, 129, 0.2)" : tx.status === "PENDING" ? "rgba(196, 128, 0, 0.2)" : "rgba(220, 38, 38, 0.2)";
@@ -1318,11 +1351,11 @@ export default function MenuBrowsing() {
                           {isTopUp ? "Wallet Top-Up" : "Meal Order"}
                         </span>
                         <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#726a63", margin: 0 }}>
-                          {isTopUp ? "M-Pesa Top Up" : `Order Code: ${tx.orderCode || "N/A"}`}
+                          {isTopUp ? "M-Pesa Top Up" : `${isRefund ? "Refund, " : ""}Order Code: ${tx.orderCode || "N/A"}`}
                         </h4>
                       </div>
                       <span style={{ fontSize: "14px", fontWeight: "900", color: isTopUp ? "#10B981" : "#726a63" }}>
-                        {isTopUp ? `+` : `-`} KES {tx.amount.toLocaleString()}
+                        {isTopUp || isRefund ? `+` : `-`} KES {tx.amount.toLocaleString()}
                       </span>
                     </div>
 
@@ -1390,7 +1423,7 @@ export default function MenuBrowsing() {
                 <h3 style={{ fontFamily: "DM Serif Display", fontSize: "22px", color: "#726a63", fontWeight: 400 }}>Payment Failed</h3>
                 <p style={{ fontSize: "12px", color: "#DC2626", fontWeight: "600" }}>{paymentError || "The M-Pesa transaction was cancelled or declined."}</p>
                 <div style={{ display: "flex", gap: "10px", width: "100%" }}>
-                  <button onClick={() => pendingOrderId && processCheckoutPayment(pendingOrderId, cartTotal, useWallet)} className="slide-btn" style={{ flex: 1 }}>Retry</button>
+                  <button onClick={() => void retryPayment()} className="slide-btn" style={{ flex: 1 }}>Retry</button>
                   <button onClick={cancelPaymentVerification} className="slide-btn" style={{ flex: 1, backgroundColor: "transparent", color: "#726a63", border: "1px solid rgba(114,106,99,0.3)", boxShadow: "none" }}>Cancel</button>
                 </div>
               </div>
@@ -1404,7 +1437,7 @@ export default function MenuBrowsing() {
                   We did not receive a confirmation in time. If you approved the request, check your dashboard transactions shortly.
                 </p>
                 <div style={{ display: "flex", gap: "10px", width: "100%" }}>
-                  <button onClick={() => pendingOrderId && processCheckoutPayment(pendingOrderId, cartTotal, useWallet)} className="slide-btn" style={{ flex: 1 }}>Check / Retry</button>
+                  <button onClick={() => pendingOrderId && pollPayment(pendingOrderId, cartTotal - pointsToRedeem)} className="slide-btn" style={{ flex: 1 }}>Check Again</button>
                   <button onClick={cancelPaymentVerification} className="slide-btn" style={{ flex: 1, backgroundColor: "transparent", color: "#726a63", border: "1px solid rgba(114,106,99,0.3)", boxShadow: "none" }}>Cancel</button>
                 </div>
               </div>

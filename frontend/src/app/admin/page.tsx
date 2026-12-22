@@ -936,7 +936,7 @@ export default function AdminDashboard() {
                             <td style={{ padding: "14px 18px", color: "rgba(114,106,99,0.5)", fontFamily: "monospace", fontSize: "10px" }}>{rec.transactionReference.length > 20 ? rec.transactionReference.substring(0, 20) + "..." : rec.transactionReference}</td>
                             <td style={{ padding: "14px 18px", color: "rgba(114,106,99,0.5)", whiteSpace: "nowrap" }}>{new Date(rec.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</td>
                             <td style={{ padding: "14px 18px", textAlign: "center" }}>
-                              {(rec.status === "PENDING" || rec.status === "CONFIRMED" || rec.status === "PARTIALLY_COLLECTED") ? (
+                              {(rec.status === "CONFIRMED" || rec.status === "PARTIALLY_COLLECTED") ? (
                                 <button
                                   onClick={() => handleRefundSingleOrder(rec.orderId)}
                                   disabled={refundingOrderId === rec.orderId}
@@ -1033,7 +1033,7 @@ export default function AdminDashboard() {
                 <div style={{ padding: "18px", backgroundColor: "#faf9f7", borderRadius: "15px", border: "1px solid rgba(114, 106, 99, 0.1)" }}>
                   <strong style={{ color: "#726a63", fontSize: "13px", display: "block", marginBottom: "5px" }}>Deduction & Frozen States</strong>
                   <p style={{ fontSize: "11px", color: "rgba(114, 106, 99, 0.8)", lineHeight: "1.5" }}>
-                    Points earned are proportionally deducted if uncollected dishes are auto-refunded at the end of the serving window. If the balance falls below zero, the account status is set to FROZEN.
+                    Points are earned only on dishes that were collected. Points spent on a dish that is refunded are given back. An account with a balance below zero is FROZEN.
                   </p>
                 </div>
               </div>
