@@ -23,7 +23,6 @@ export default function Register() {
   // OTP Fields
   const [emailOtp, setEmailOtp] = useState("");
   const [phoneOtp, setPhoneOtp] = useState("");
-  const [emailPreviewUrl, setEmailPreviewUrl] = useState<string | null>(null);
 
   // Strathmore Domain Validation Helper
   const isValidStrathmoreEmail = (emailStr: string) => {
@@ -68,9 +67,6 @@ export default function Register() {
 
       setStep(2);
       setSuccess("Verification codes have been dispatched to your email and phone!");
-      if (data.emailPreviewUrl) {
-        setEmailPreviewUrl(data.emailPreviewUrl);
-      }
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : "OTP request failed. Please check your credentials.";
       setError(errMsg);
@@ -263,20 +259,6 @@ export default function Register() {
               <p style={{ fontSize: "12px", color: "rgba(114, 106, 99, 0.8)", textAlign: "center", lineHeight: "1.6" }}>
                 Please enter the 6-digit verification codes sent to your Strathmore email and registered phone number.
               </p>
-
-              {emailPreviewUrl && (
-                <div style={{ border: "1px solid #b7786b", backgroundColor: "rgba(183, 120, 107, 0.08)", padding: "15px", borderRadius: "15px", textAlign: "center" }}>
-                  <p style={{ fontSize: "9px", color: "#b7786b", marginBottom: "5px", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.1em" }}>Development Mock Mode</p>
-                  <a
-                    href={emailPreviewUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ color: "#b7786b", textDecoration: "underline", fontSize: "12px", fontWeight: "700", display: "inline-flex", alignItems: "center", gap: "6px", justifyContent: "center", width: "100%" }}
-                  >
-                    <Mail size={14} /> Click to View Verification Email
-                  </a>
-                </div>
-              )}
 
               <div style={{ display: "flex", flexWrap: "wrap", gap: "20px" }}>
                 <div style={{ flex: "1 1 200px" }}>

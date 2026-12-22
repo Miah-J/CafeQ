@@ -14,6 +14,9 @@ export class DecryptedUser {
   stationNumber: string | null;
 }
 
+/** Safe to return from the API. Only findByEmail includes the hash. */
+export type PublicUser = Omit<DecryptedUser, 'passwordHash'>;
+
 @Injectable()
 export class UsersService {
   constructor(
@@ -30,7 +33,7 @@ export class UsersService {
     studentNumber?: string;
     department?: string;
     stationNumber?: string;
-  }): Promise<DecryptedUser> {
+  }): Promise<PublicUser> {
     const cryptoKey = this.configService.getOrThrow<string>('pgcrypto.key');
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
@@ -101,7 +104,6 @@ export class UsersService {
       return {
         id: userId,
         email: data.email,
-        passwordHash: data.passwordHash,
         role: data.role,
         fullName: data.fullName,
         phoneNumber: data.phoneNumber || null,
@@ -141,10 +143,10 @@ export class UsersService {
     return userResult[0];
   }
 
-  async findById(id: string): Promise<DecryptedUser | null> {
+  async findById(id: string): Promise<PublicUser | null> {
     const cryptoKey = this.configService.getOrThrow<string>('pgcrypto.key');
-    const userResult = await this.dataSource.query<DecryptedUser[]>(
-      `SELECT u.id, u.email, u.password_hash as "passwordHash", u.role,
+    const userResult = await this.dataSource.query<PublicUser[]>(
+      `SELECT u.id, u.email, u.role,
               pgp_sym_decrypt(u.full_name, $2) as "fullName",
               pgp_sym_decrypt(u.phone_number, $2) as "phoneNumber",
               s.student_number as "studentNumber",
@@ -174,10 +176,10 @@ export class UsersService {
 
   async findStudentByNumber(
     studentNumber: string,
-  ): Promise<DecryptedUser | null> {
+  ): Promise<PublicUser | null> {
     const cryptoKey = this.configService.getOrThrow<string>('pgcrypto.key');
-    const result = await this.dataSource.query<DecryptedUser[]>(
-      `SELECT u.id, u.email, u.password_hash as "passwordHash", u.role,
+    const result = await this.dataSource.query<PublicUser[]>(
+      `SELECT u.id, u.email, u.role,
               pgp_sym_decrypt(u.full_name, $2) as "fullName",
               pgp_sym_decrypt(u.phone_number, $2) as "phoneNumber",
               s.student_number as "studentNumber",

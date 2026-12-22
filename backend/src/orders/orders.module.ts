@@ -8,6 +8,7 @@ import { ReferenceNumber } from './entities/reference-number.entity';
 import { ReferenceService } from './reference.service';
 import { Payment } from '../payments/entities/payment.entity';
 import { Dish } from '../menus/entities/dish.entity';
+import { AuthModule } from '../auth/auth.module';
 import { MenusModule } from '../menus/menus.module';
 import { UsersModule } from '../users/users.module';
 import { PaymentsModule } from '../payments/payments.module';
@@ -23,6 +24,7 @@ import { LoyaltyModule } from '../loyalty/loyalty.module';
       Payment,
       Dish,
     ]),
+    AuthModule,
     MenusModule,
     UsersModule,
     KitchenModule,

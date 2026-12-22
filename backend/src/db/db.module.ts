@@ -16,8 +16,9 @@ import { RedisService } from './redis.service';
         url: configService.getOrThrow<string>('database.url'),
         entities: [User, Student, Administrator, Cashier],
         autoLoadEntities: true,
-        synchronize: false, // Manually loaded schema.sql
-        logging: process.env.NODE_ENV !== 'production',
+        synchronize: false, // See src/db/migrations
+        // Query logs include parameters: the encryption key, phone numbers.
+        logging: false,
       }),
       inject: [ConfigService],
     }),

@@ -3,6 +3,8 @@ import {
   UnauthorizedException,
   BadRequestException,
   NotFoundException,
+  ServiceUnavailableException,
+  Logger,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
@@ -12,15 +14,20 @@ import { RedisService } from '../db/redis.service';
 import { EmailService } from './email.service';
 import { SmsService } from './sms.service';
 
+const CODE_TTL_SECONDS = 600;
+const MAX_CODE_ATTEMPTS = 5;
+
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
     private readonly redisService: RedisService,
     private readonly emailService: EmailService,
     private readonly smsService: SmsService,
-  ) { }
+  ) {}
 
   async sendOtp(data: {
     email: string;
@@ -50,29 +57,45 @@ export class AuthService {
       throw new BadRequestException('Student number is already registered.');
     }
 
-    // 3. Generate 6-digit OTP codes
-    const emailOtp = Math.floor(100000 + Math.random() * 900000).toString();
-    const phoneOtp = Math.floor(100000 + Math.random() * 900000).toString();
+    // 3. Issue the codes and send them
+    const emailOtp = await this.issueCode(`email-otp:${data.email}`);
+    const phoneOtp = await this.issueCode(`phone-otp:${data.phoneNumber}`);
+    try {
+      await Promise.all([
+        this.emailService.sendVerificationEmail(data.email, emailOtp),
+        this.smsService.sendSms(
+          data.phoneNumber,
+          `Your CafeQ phone verification code is: ${phoneOtp}. It expires in 10 minutes.`,
+        ),
+      ]);
+    } catch (error) {
+      this.logger.error(`Could not send codes: ${errorCode(error)}`);
+      throw new ServiceUnavailableException(
+        'We could not send your codes. Please try again shortly.',
+      );
+    }
 
-    // 4. Save to Redis with a 10 minute TTL (600 seconds)
+    return { success: true };
+  }
+
+  private async issueCode(key: string): Promise<string> {
+    const code = crypto.randomInt(100_000, 1_000_000).toString();
     const redis = this.redisService.getClient();
-    await redis.set(`email-otp:${data.email}`, emailOtp, 'EX', 600);
-    await redis.set(`phone-otp:${data.phoneNumber}`, phoneOtp, 'EX', 600);
+    await redis.set(key, code, 'EX', CODE_TTL_SECONDS);
+    await redis.del(`${key}:attempts`);
+    return code;
+  }
 
-    // 5. Send OTPs
-    const { previewUrl } = await this.emailService.sendVerificationEmail(
-      data.email,
-      emailOtp,
-    );
-    await this.smsService.sendSms(
-      data.phoneNumber,
-      `Your CafeQ phone verification code is: ${phoneOtp}. It expires in 10 minutes.`,
-    );
-
-    return {
-      success: true,
-      emailPreviewUrl: previewUrl,
-    };
+  /** Counts the attempt first, so parallel guesses cannot exceed the limit. */
+  private async isCodeValid(key: string, guess: string): Promise<boolean> {
+    const redis = this.redisService.getClient();
+    const attempts = await redis.incr(`${key}:attempts`);
+    if (attempts === 1) {
+      await redis.expire(`${key}:attempts`, CODE_TTL_SECONDS);
+    }
+    if (attempts > MAX_CODE_ATTEMPTS) return false;
+    const code = await redis.get(key);
+    return code !== null && code === guess;
   }
 
   async registerStudent(data: {
@@ -96,16 +119,16 @@ export class AuthService {
 
     // 2. Validate OTPs against Redis
     const redis = this.redisService.getClient();
-    const cachedEmailOtp = await redis.get(`email-otp:${data.email}`);
-    const cachedPhoneOtp = await redis.get(`phone-otp:${data.phoneNumber}`);
 
-    if (!cachedEmailOtp || cachedEmailOtp !== data.emailOtp) {
+    if (!(await this.isCodeValid(`email-otp:${data.email}`, data.emailOtp))) {
       throw new BadRequestException(
         'Invalid or expired email verification code.',
       );
     }
 
-    if (!cachedPhoneOtp || cachedPhoneOtp !== data.phoneOtp) {
+    if (
+      !(await this.isCodeValid(`phone-otp:${data.phoneNumber}`, data.phoneOtp))
+    ) {
       throw new BadRequestException(
         'Invalid or expired phone verification code.',
       );
@@ -194,21 +217,16 @@ export class AuthService {
 
   async forgotPassword(email: string) {
     const user = await this.usersService.findByEmail(email);
-    if (!user) {
-      return { message: 'If the email exists, a reset link has been sent.' };
+    if (user) {
+      const token = crypto.randomBytes(32).toString('hex');
+      const redis = this.redisService.getClient();
+      await redis.set(`reset-token:${token}`, email, 'EX', 900);
+      // Not awaited: a slower reply would reveal which emails have accounts.
+      this.emailService.sendResetEmail(email, token).catch((error: unknown) => {
+        this.logger.error(`Could not send reset email: ${errorCode(error)}`);
+      });
     }
-
-    const token = crypto.randomBytes(32).toString('hex');
-    const redis = this.redisService.getClient();
-
-    await redis.set(`reset-token:${token}`, email, 'EX', 900);
-
-    const { previewUrl } = await this.emailService.sendResetEmail(email, token);
-
-    return {
-      message: 'If the email exists, a reset link has been sent.',
-      previewUrl,
-    };
+    return { message: 'If the email exists, a reset link has been sent.' };
   }
 
   async resetPassword(token: string, passwordRaw: string) {
@@ -231,4 +249,9 @@ export class AuthService {
 
     return { message: 'Password reset successfully' };
   }
+}
+
+/** Mail errors can quote the address or the message, so only log the code. */
+function errorCode(error: unknown): string {
+  return (error as { code?: string })?.code ?? 'unknown error';
 }

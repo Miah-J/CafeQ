@@ -1,94 +1,69 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EmailService } from './email.service';
 
+/** Never logs numbers or message text: they include verification codes. */
 @Injectable()
 export class SmsService {
-  private readonly logger = new Logger(SmsService.name);
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly emailService: EmailService,
+  ) {}
 
-  constructor(private readonly configService: ConfigService) {}
-
+  /** Rejects when the message could not be handed over. */
   async sendSms(to: string, message: string): Promise<void> {
-    try {
-      const formattedPhone = this.formatSmsPhone(to);
-      await this.dispatchSmsViaGateway(formattedPhone, message);
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      const causeMsg = (err instanceof Error && err.cause) ? ` | Cause: ${err.cause instanceof Error ? err.cause.message : String(err.cause)}` : '';
-      this.logger.error(`Failed to send SMS to ${to}: ${errMsg}${causeMsg}`);
-    }
-  }
-
-  private formatSmsPhone(phone: string): string {
-    const cleaned = phone.replace(/\D/g, '');
-    if (cleaned.startsWith('0')) {
-      return '+254' + cleaned.substring(1);
-    }
-    if (cleaned.startsWith('254') && cleaned.length === 12) {
-      return '+' + cleaned;
-    }
-    if (cleaned.length === 9) {
-      return '+254' + cleaned;
-    }
-    return '+' + cleaned;
-  }
-
-  private async dispatchSmsViaGateway(
-    to: string,
-    message: string,
-  ): Promise<void> {
-    const apiKey = this.configService.get<string>('sms.apiKey');
-    const senderId = this.configService.get<string>('sms.senderId') || 'CafeQ';
-    const baseUrl = this.configService.get<string>('sms.baseUrl') || 'https://kenyasms.com/api/v1';
-    const isSandbox = this.configService.get<boolean>('sms.sandbox') || apiKey?.startsWith('sandbox_');
-
-    if (!apiKey) {
-      this.logger.warn(
-        `SMS gateway API key is missing. Simulating SMS to ${to}: "${message}"`,
-      );
+    const phone = this.formatPhone(to);
+    if (this.configService.get<string>('sms.mode') !== 'live') {
+      // Local development reads texts in the same inbox as emails.
+      await this.emailService.deliver({
+        to: `${phone.slice(1)}@sms.cafeq.test`,
+        subject: `SMS to ${phone}`,
+        text: message,
+      });
       return;
     }
+    await this.sendThroughGateway(phone, message);
+  }
 
-    this.logger.log(
-      `Dispatching SMS to ${to} via KenyaSMS Gateway (${senderId}): "${message}"`,
-    );
+  private formatPhone(phone: string): string {
+    const digits = phone.replace(/\D/g, '');
+    if (digits.startsWith('0')) return `+254${digits.slice(1)}`;
+    if (digits.length === 9) return `+254${digits}`;
+    return `+${digits}`;
+  }
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    };
-
-    if (isSandbox) {
-      headers['X-Sandbox-Mode'] = 'true';
-    }
-
-    const messageType = this.configService.get<string>('sms.messageType') || 'transactional';
+  private async sendThroughGateway(
+    recipient: string,
+    message: string,
+  ): Promise<void> {
+    const apiKey = this.configService.getOrThrow<string>('sms.apiKey');
+    const baseUrl = this.configService.getOrThrow<string>('sms.baseUrl');
+    const sandbox =
+      this.configService.get<boolean>('sms.sandbox') ||
+      apiKey.startsWith('sandbox_');
 
     const res = await fetch(`${baseUrl}/sms/send`, {
       method: 'POST',
-      headers,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+        ...(sandbox && { 'X-Sandbox-Mode': 'true' }),
+      },
       body: JSON.stringify({
-        sender_id: senderId,
-        recipient: to,
-        message: message,
-        message_type: messageType,
+        sender_id: this.configService.get<string>('sms.senderId'),
+        recipient,
+        message,
+        message_type: this.configService.get<string>('sms.messageType'),
       }),
+      signal: AbortSignal.timeout(15_000),
     });
-
     if (!res.ok) {
-      const errorText = await res.text();
-      throw new Error(
-        `KenyaSMS API returned status ${res.status}: ${errorText}`,
-      );
+      throw new Error(`SMS gateway returned status ${res.status}`);
     }
-
-    const data = (await res.json()) as Record<string, any>;
+    const data = (await res.json()) as { success?: boolean };
     if (data.success === false) {
-      throw new Error(
-        `KenyaSMS API error: ${data.error?.message || 'Unknown error'}`,
-      );
+      throw new Error('SMS gateway rejected the message');
     }
-
-    this.logger.log(`SMS gateway response: ${JSON.stringify(data)}`);
   }
 }

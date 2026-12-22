@@ -6,7 +6,11 @@ import { JwtService } from '@nestjs/jwt';
 import { RedisService } from '../db/redis.service';
 import { EmailService } from './email.service';
 import { SmsService } from './sms.service';
-import { UnauthorizedException, BadRequestException } from '@nestjs/common';
+import {
+  UnauthorizedException,
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 
 describe('AuthService', () => {
@@ -34,6 +38,8 @@ describe('AuthService', () => {
       set: jest.fn(),
       get: jest.fn(),
       del: jest.fn(),
+      incr: jest.fn().mockResolvedValue(1),
+      expire: jest.fn(),
     };
 
     redisServiceMock = {
@@ -41,12 +47,8 @@ describe('AuthService', () => {
     };
 
     emailServiceMock = {
-      sendResetEmail: jest
-        .fn()
-        .mockResolvedValue({ previewUrl: 'http://ethereal/preview' }),
-      sendVerificationEmail: jest
-        .fn()
-        .mockResolvedValue({ previewUrl: 'http://ethereal/preview' }),
+      sendResetEmail: jest.fn().mockResolvedValue(undefined),
+      sendVerificationEmail: jest.fn().mockResolvedValue(undefined),
     };
 
     smsServiceMock = {
@@ -85,7 +87,23 @@ describe('AuthService', () => {
       expect(redisClientMock.set).toHaveBeenCalledTimes(2);
       expect(emailServiceMock.sendVerificationEmail).toHaveBeenCalled();
       expect(smsServiceMock.sendSms).toHaveBeenCalled();
-      expect(result.success).toBe(true);
+      expect(result).toEqual({ success: true });
+    });
+
+    it('should say so when the codes could not be sent', async () => {
+      usersServiceMock.findByEmail.mockResolvedValue(null);
+      usersServiceMock.findStudentByNumber.mockResolvedValue(null);
+      emailServiceMock.sendVerificationEmail.mockRejectedValue(
+        new Error('connection refused'),
+      );
+
+      await expect(
+        service.sendOtp({
+          email: 'newstudent@strathmore.edu',
+          phoneNumber: '0722222222',
+          studentNumber: 'SU-88888',
+        }),
+      ).rejects.toThrow(ServiceUnavailableException);
     });
 
     it('should reject registration if student email is not Strathmore domain', async () => {
@@ -191,7 +209,22 @@ describe('AuthService', () => {
 
       expect(redisClientMock.set).toHaveBeenCalled();
       expect(emailServiceMock.sendResetEmail).toHaveBeenCalled();
-      expect(result.previewUrl).toBe('http://ethereal/preview');
+      expect(result).toEqual({
+        message: 'If the email exists, a reset link has been sent.',
+      });
+    });
+
+    it('should answer the same when the email cannot be sent', async () => {
+      usersServiceMock.findByEmail.mockResolvedValue({ id: 'uuid-123' });
+      emailServiceMock.sendResetEmail.mockRejectedValue(
+        new Error('connection refused'),
+      );
+
+      await expect(
+        service.forgotPassword('student@strathmore.edu'),
+      ).resolves.toEqual({
+        message: 'If the email exists, a reset link has been sent.',
+      });
     });
   });
 

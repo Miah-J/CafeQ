@@ -5,6 +5,7 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test } from '@nestjs/testing';
 import * as bcrypt from 'bcrypt';
 import type Redis from 'ioredis';
+import type { SendMailOptions } from 'nodemailer';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module';
@@ -29,6 +30,8 @@ export interface Harness {
   app: NestExpressApplication;
   db: DataSource;
   redis: Redis;
+  /** Emails and simulated texts the app has sent. */
+  outbox: SendMailOptions[];
   student(o?: { balance?: number; points?: number }): Promise<Account>;
   staff(role: StaffRole): Promise<Account>;
   /** Adds a dish to the active menu. */
@@ -74,13 +77,6 @@ export async function startHarness(): Promise<Harness> {
   await migrate(await createDatabase(name));
 
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(EmailService)
-    .useValue({
-      sendResetEmail: () =>
-        Promise.resolve({ previewUrl: 'https://mail.test/1' }),
-      sendVerificationEmail: () =>
-        Promise.resolve({ previewUrl: 'https://mail.test/2' }),
-    })
     .setLogger(false as never)
     .compile();
 
@@ -93,6 +89,12 @@ export async function startHarness(): Promise<Harness> {
   const scheduler = app.get(SchedulerRegistry);
   scheduler.getCronJobs().forEach((job) => void job.stop());
   scheduler.getIntervals().forEach((name) => scheduler.deleteInterval(name));
+
+  const outbox: SendMailOptions[] = [];
+  app.get(EmailService, { strict: false }).deliver = (message) => {
+    outbox.push(message);
+    return Promise.resolve();
+  };
 
   const db = app.get(DataSource);
   const users = app.get(UsersService);
@@ -127,6 +129,7 @@ export async function startHarness(): Promise<Harness> {
     app,
     db,
     redis,
+    outbox,
 
     async student({ balance = 0, points = 0 } = {}) {
       const student = await account('Student', {
@@ -183,6 +186,7 @@ export async function startHarness(): Promise<Harness> {
         `TRUNCATE ${tables.map((t) => `"${t.name}"`).join(', ')} CASCADE`,
       );
       await redis.flushdb();
+      outbox.length = 0;
       menuId = undefined;
     },
 

@@ -30,6 +30,6 @@ import { JwtStrategy } from './strategies/jwt.strategy';
   ],
   controllers: [AuthController],
   providers: [AuthService, EmailService, SmsService, JwtStrategy],
-  exports: [AuthService, PassportModule],
+  exports: [AuthService, PassportModule, SmsService],
 })
 export class AuthModule {}

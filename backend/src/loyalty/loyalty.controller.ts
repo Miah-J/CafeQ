@@ -4,7 +4,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { DecryptedUser } from '../users/users.service';
+import type { PublicUser } from '../users/users.service';
 
 @Controller('loyalty')
 export class LoyaltyController {
@@ -12,13 +12,13 @@ export class LoyaltyController {
 
   @Get('status')
   @UseGuards(JwtAuthGuard)
-  async getLoyaltyStatus(@CurrentUser() user: DecryptedUser) {
+  async getLoyaltyStatus(@CurrentUser() user: PublicUser) {
     return this.loyaltyService.getLoyaltyStatus(user.id);
   }
 
   @Get('history')
   @UseGuards(JwtAuthGuard)
-  async getLoyaltyHistory(@CurrentUser() user: DecryptedUser) {
+  async getLoyaltyHistory(@CurrentUser() user: PublicUser) {
     return this.loyaltyService.getLoyaltyHistory(user.id);
   }
 

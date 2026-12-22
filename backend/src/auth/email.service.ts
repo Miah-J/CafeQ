@@ -1,85 +1,44 @@
-/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument */
-import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
-import * as nodemailer from 'nodemailer';
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { createTransport, SendMailOptions, Transporter } from 'nodemailer';
 
 @Injectable()
-export class EmailService implements OnModuleInit {
-  private transporter: nodemailer.Transporter;
-  private readonly logger = new Logger(EmailService.name);
+export class EmailService {
+  private readonly transport: Transporter;
+  private readonly webOrigin: string;
 
-  async onModuleInit() {
-    try {
-      const testAccount = await nodemailer.createTestAccount();
-      this.transporter = nodemailer.createTransport({
-        host: 'smtp.ethereal.email',
-        port: 587,
-        secure: false,
-        auth: {
-          user: testAccount.user,
-          pass: testAccount.pass,
-        },
-      });
-      this.logger.log(
-        `Ethereal Mock SMTP initialized. User: ${testAccount.user}`,
-      );
-    } catch (error) {
-      this.logger.error('Failed to create mock SMTP transport', error);
-    }
+  constructor(config: ConfigService) {
+    this.transport = createTransport(config.getOrThrow<string>('smtp.url'));
+    this.webOrigin = config.getOrThrow<string>('web.origin');
   }
 
-  async sendResetEmail(email: string, token: string) {
-    const resetLink = `http://localhost:3000/reset-password?token=${token}`;
-
-    this.logger.log(
-      `[Email Mock] Sending reset email to ${email} with token: ${token}`,
-    );
-
-    if (!this.transporter) {
-      this.logger.warn(
-        `SMTP transporter not initialized. Reset link: ${resetLink}`,
-      );
-      return { previewUrl: null, resetLink };
-    }
-
-    const info = await this.transporter.sendMail({
-      from: '"CafeQ Auth" <no-reply@cafeq.com>',
-      to: email,
-      subject: 'CafeQ Password Reset Request',
-      text: `To reset your password, please click the following link: ${resetLink} (Expires in 15 minutes)`,
-      html: `<p>To reset your password, please click the following link:</p>
-             <p><a href="${resetLink}">${resetLink}</a></p>
-             <p>This link will expire in 15 minutes.</p>`,
+  async deliver(message: SendMailOptions): Promise<void> {
+    await this.transport.sendMail({
+      from: '"CafeQ" <no-reply@cafeq.com>',
+      ...message,
     });
-
-    const previewUrl = nodemailer.getTestMessageUrl(info);
-    this.logger.log(`[Email Mock] Email sent! Preview URL: ${previewUrl}`);
-    return { previewUrl, resetLink };
   }
 
-  async sendVerificationEmail(email: string, code: string) {
-    this.logger.log(
-      `[Email Mock] Sending verification email to ${email} with code: ${code}`,
-    );
-
-    if (!this.transporter) {
-      this.logger.warn(`SMTP transporter not initialized. Code: ${code}`);
-      return { previewUrl: null };
-    }
-
-    const info = await this.transporter.sendMail({
-      from: '"CafeQ Auth" <no-reply@cafeq.com>',
+  async sendResetEmail(email: string, token: string): Promise<void> {
+    const link = `${this.webOrigin}/reset-password?token=${token}`;
+    await this.deliver({
       to: email,
-      subject: 'CafeQ Email Verification Code',
-      text: `Your CafeQ verification code is: ${code} (Expires in 10 minutes)`,
+      subject: 'CafeQ password reset',
+      text: `To reset your password, open this link: ${link}\nIt expires in 15 minutes.`,
+      html: `<p>To reset your password, open this link:</p>
+             <p><a href="${link}">${link}</a></p>
+             <p>It expires in 15 minutes.</p>`,
+    });
+  }
+
+  async sendVerificationEmail(email: string, code: string): Promise<void> {
+    await this.deliver({
+      to: email,
+      subject: 'CafeQ email verification code',
+      text: `Your CafeQ verification code is ${code}. It expires in 10 minutes.`,
       html: `<p>Your CafeQ verification code is:</p>
              <h2 style="font-size: 24px; letter-spacing: 2px; color: #7A1C1C;">${code}</h2>
-             <p>This code will expire in 10 minutes.</p>`,
+             <p>It expires in 10 minutes.</p>`,
     });
-
-    const previewUrl = nodemailer.getTestMessageUrl(info);
-    this.logger.log(
-      `[Email Mock] Verification email sent! Preview URL: ${previewUrl}`,
-    );
-    return { previewUrl };
   }
 }

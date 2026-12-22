@@ -5,14 +5,14 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { ReferenceNumber } from './entities/reference-number.entity';
 import { Order } from './entities/order.entity';
 import { UsersService } from '../users/users.service';
-import { ConfigService } from '@nestjs/config';
+import { SmsService } from '../auth/sms.service';
 
 describe('ReferenceService', () => {
   let service: ReferenceService;
   let referenceRepoMock: any;
   let orderRepoMock: any;
   let usersServiceMock: any;
-  let configServiceMock: any;
+  let smsServiceMock: any;
 
   beforeEach(async () => {
     referenceRepoMock = {
@@ -29,16 +29,7 @@ describe('ReferenceService', () => {
       findById: jest.fn(),
     };
 
-    configServiceMock = {
-      get: jest.fn((key: string) => {
-        if (key === 'sms.apiKey') return 'mock-api-key';
-        if (key === 'sms.senderId') return 'CafeQ';
-        if (key === 'sms.baseUrl') return 'https://kenyasms.com/api/v1';
-        if (key === 'sms.sandbox') return true;
-        if (key === 'sms.messageType') return 'transactional';
-        return null;
-      }),
-    };
+    smsServiceMock = { sendSms: jest.fn().mockResolvedValue(undefined) };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -49,7 +40,7 @@ describe('ReferenceService', () => {
         },
         { provide: getRepositoryToken(Order), useValue: orderRepoMock },
         { provide: UsersService, useValue: usersServiceMock },
-        { provide: ConfigService, useValue: configServiceMock },
+        { provide: SmsService, useValue: smsServiceMock },
       ],
     }).compile();
 
@@ -98,23 +89,6 @@ describe('ReferenceService', () => {
     });
   });
 
-  describe('formatSmsPhone', () => {
-    it('should format 0712345678 to +254712345678', () => {
-      const formatted = (service as any).formatSmsPhone('0712345678');
-      expect(formatted).toBe('+254712345678');
-    });
-
-    it('should format 254712345678 to +254712345678', () => {
-      const formatted = (service as any).formatSmsPhone('254712345678');
-      expect(formatted).toBe('+254712345678');
-    });
-
-    it('should format 712345678 to +254712345678', () => {
-      const formatted = (service as any).formatSmsPhone('712345678');
-      expect(formatted).toBe('+254712345678');
-    });
-  });
-
   describe('sendPaymentConfirmationSms', () => {
     it('should log warning if order not found', async () => {
       orderRepoMock.findOne.mockResolvedValue(null);
@@ -143,7 +117,7 @@ describe('ReferenceService', () => {
       );
     });
 
-    it("should call fetch to dispatch SMS via KenyaSMS Sandbox", async () => {
+    it('should text the reference code and total to the student', async () => {
       orderRepoMock.findOne.mockResolvedValue({
         id: 'order-123',
         userId: 'user-123',
@@ -154,26 +128,33 @@ describe('ReferenceService', () => {
         phoneNumber: '0712345678',
       });
 
-      const fetchMock = jest.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve({ success: true, data: { status: 'Success' } }),
+      await service.sendPaymentConfirmationSms('order-123', 'REF123');
+
+      expect(smsServiceMock.sendSms).toHaveBeenCalledWith(
+        '0712345678',
+        expect.stringMatching(/REF123.*KES 450\.00/),
+      );
+    });
+
+    it('should not fail or log the number when the text is not sent', async () => {
+      orderRepoMock.findOne.mockResolvedValue({
+        id: 'order-123',
+        userId: 'user-123',
+        totalAmount: 450.0,
       });
-      global.fetch = fetchMock;
+      usersServiceMock.findById.mockResolvedValue({
+        id: 'user-123',
+        phoneNumber: '0712345678',
+      });
+      smsServiceMock.sendSms.mockRejectedValue(new Error('no 0712345678'));
+      const errorSpy = jest
+        .spyOn((service as any).logger, 'error')
+        .mockImplementation();
 
       await service.sendPaymentConfirmationSms('order-123', 'REF123');
 
-      expect(fetchMock).toHaveBeenCalledWith(
-        'https://kenyasms.com/api/v1/sms/send',
-        expect.objectContaining({
-          method: 'POST',
-          headers: expect.objectContaining({
-            Authorization: 'Bearer mock-api-key',
-            'X-Sandbox-Mode': 'true',
-            'Content-Type': 'application/json',
-          }),
-          body: expect.stringContaining('"recipient":"+254712345678"'),
-        }),
-      );
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(errorSpy.mock.calls)).not.toContain('0712345678');
     });
   });
 });
