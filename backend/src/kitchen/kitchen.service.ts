@@ -4,6 +4,7 @@ import { Repository, In } from 'typeorm';
 import { Menu } from '../menus/entities/menu.entity';
 import { Dish } from '../menus/entities/dish.entity';
 import { OrderItem } from '../orders/entities/order-item.entity';
+import { StockService } from '../menus/stock.service';
 import { KitchenGateway } from './kitchen.gateway';
 
 @Injectable()
@@ -17,6 +18,7 @@ export class KitchenService {
     private readonly dishRepository: Repository<Dish>,
     @InjectRepository(OrderItem)
     private readonly orderItemRepository: Repository<OrderItem>,
+    private readonly stock: StockService,
     private readonly kitchenGateway: KitchenGateway,
   ) {}
 
@@ -32,61 +34,45 @@ export class KitchenService {
 
     const dishesWithStats = [];
     for (const dish of activeMenu.dishes) {
-      const count = await this.getConfirmedOrderCount(dish.id);
+      const confirmedOrderCount = await this.stock.countPaid(dish.id);
+      const remaining = await this.stock.remaining(dish);
       dishesWithStats.push({
         dishId: dish.id,
         name: dish.name,
         description: dish.description,
         preparedQuantity: dish.preparedQuantity,
-        confirmedOrderCount: count,
-        isSoldOut: dish.isSoldOut || count >= dish.preparedQuantity,
+        confirmedOrderCount,
+        remaining,
+        isSoldOut: remaining <= 0,
       });
     }
 
     return dishesWithStats;
   }
 
-  async getConfirmedOrderCount(dishId: string): Promise<number> {
-    const result = await this.orderItemRepository
-      .createQueryBuilder('oi')
-      .select('SUM(oi.quantity)', 'sum')
-      .innerJoin('oi.order', 'o')
-      .where('oi.dishId = :dishId', { dishId })
-      .andWhere('o.status IN (:...statuses)', {
-        statuses: ['CONFIRMED', 'PARTIALLY_COLLECTED', 'COLLECTED'],
-      })
-      .getRawOne<{ sum: string | null }>();
-
-    return result?.sum ? parseInt(result.sum, 10) : 0;
-  }
-
   async triggerDishUpdate(dishId: string) {
     try {
       const dish = await this.dishRepository.findOne({
         where: { id: dishId },
+        relations: { menu: true },
       });
+      // Reading the count would put a dish from an old menu back on sale.
+      if (!dish?.menu.isActive) return;
 
-      if (!dish) {
-        this.logger.error(`Dish with ID ${dishId} not found to trigger update`);
-        return;
-      }
-
-      const count = await this.getConfirmedOrderCount(dishId);
-      const isSoldOut = dish.isSoldOut || count >= dish.preparedQuantity;
-
+      const confirmed = await this.stock.countPaid(dishId);
+      const remaining = await this.stock.remaining(dish);
       this.kitchenGateway.emitDishUpdated({
-        dishId: dish.id,
-        dish_id: dish.id,
-        confirmedOrderCount: count,
-        confirmed_order_count: count,
-        preparedQuantity: dish.preparedQuantity,
-        prepared_quantity: dish.preparedQuantity,
-        isSoldOut,
-        is_sold_out: isSoldOut,
+        dishId,
+        prepared: dish.preparedQuantity,
+        confirmed,
+        remaining,
+        soldOut: remaining <= 0,
       });
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      this.logger.error(`Failed to trigger dish update for ${dishId}: ${errMsg}`);
+      this.logger.error(
+        `Failed to trigger dish update for ${dishId}: ${errMsg}`,
+      );
     }
   }
 
@@ -113,11 +99,15 @@ export class KitchenService {
     const ticketsMap = new Map<string, any>();
     for (const item of items) {
       const order = item.order;
-      const refCode = order.referenceNumber ? order.referenceNumber.referenceCode : 'N/A';
-      
-      const dish = await this.dishRepository.findOne({ where: { id: item.dishId } });
+      const refCode = order.referenceNumber
+        ? order.referenceNumber.referenceCode
+        : 'N/A';
+
+      const dish = await this.dishRepository.findOne({
+        where: { id: item.dishId },
+      });
       const dishName = dish ? dish.name : 'Unknown Dish';
-      
+
       if (!ticketsMap.has(order.id)) {
         ticketsMap.set(order.id, {
           orderId: order.id,
@@ -127,7 +117,7 @@ export class KitchenService {
           items: [],
         });
       }
-      
+
       ticketsMap.get(order.id).items.push({
         itemId: item.id,
         dishId: item.dishId,
@@ -140,4 +130,3 @@ export class KitchenService {
     return Array.from(ticketsMap.values());
   }
 }
-

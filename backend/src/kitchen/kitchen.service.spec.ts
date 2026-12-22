@@ -4,6 +4,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Menu } from '../menus/entities/menu.entity';
 import { Dish } from '../menus/entities/dish.entity';
 import { OrderItem } from '../orders/entities/order-item.entity';
+import { StockService } from '../menus/stock.service';
 import { KitchenGateway } from './kitchen.gateway';
 
 describe('KitchenService', () => {
@@ -12,15 +13,7 @@ describe('KitchenService', () => {
   let dishRepoMock: any;
   let orderItemRepoMock: any;
   let kitchenGatewayMock: any;
-
-  // Mocking Query Builder for TypeORM
-  const mockQueryBuilder = {
-    select: jest.fn().mockReturnThis(),
-    innerJoin: jest.fn().mockReturnThis(),
-    where: jest.fn().mockReturnThis(),
-    andWhere: jest.fn().mockReturnThis(),
-    getRawOne: jest.fn(),
-  };
+  let stockMock: any;
 
   beforeEach(async () => {
     menuRepoMock = {
@@ -29,9 +22,8 @@ describe('KitchenService', () => {
     dishRepoMock = {
       findOne: jest.fn(),
     };
-    orderItemRepoMock = {
-      createQueryBuilder: jest.fn().mockReturnValue(mockQueryBuilder),
-    };
+    orderItemRepoMock = {};
+    stockMock = { countPaid: jest.fn(), remaining: jest.fn() };
     kitchenGatewayMock = {
       emitDishUpdated: jest.fn(),
     };
@@ -42,6 +34,7 @@ describe('KitchenService', () => {
         { provide: getRepositoryToken(Menu), useValue: menuRepoMock },
         { provide: getRepositoryToken(Dish), useValue: dishRepoMock },
         { provide: getRepositoryToken(OrderItem), useValue: orderItemRepoMock },
+        { provide: StockService, useValue: stockMock },
         { provide: KitchenGateway, useValue: kitchenGatewayMock },
       ],
     }).compile();
@@ -64,17 +57,24 @@ describe('KitchenService', () => {
       const mockActiveMenu = {
         id: 'menu-1',
         dishes: [
-          { id: 'dish-1', name: 'Pilau', preparedQuantity: 50, isSoldOut: false },
+          {
+            id: 'dish-1',
+            name: 'Pilau',
+            preparedQuantity: 50,
+            isSoldOut: false,
+          },
         ],
       };
       menuRepoMock.findOne.mockResolvedValue(mockActiveMenu);
-      mockQueryBuilder.getRawOne.mockResolvedValue({ sum: '10' });
+      stockMock.countPaid.mockResolvedValue(10);
+      stockMock.remaining.mockResolvedValue(38);
 
       const res = await service.getActiveMenuDishes();
 
       expect(res.length).toBe(1);
       expect(res[0].dishId).toBe('dish-1');
       expect(res[0].confirmedOrderCount).toBe(10);
+      expect(res[0].remaining).toBe(38);
       expect(res[0].isSoldOut).toBe(false);
     });
   });
@@ -86,21 +86,20 @@ describe('KitchenService', () => {
         name: 'Pilau',
         preparedQuantity: 50,
         isSoldOut: false,
+        menu: { isActive: true },
       };
       dishRepoMock.findOne.mockResolvedValue(mockDish);
-      mockQueryBuilder.getRawOne.mockResolvedValue({ sum: '15' });
+      stockMock.countPaid.mockResolvedValue(15);
+      stockMock.remaining.mockResolvedValue(33);
 
       await service.triggerDishUpdate('dish-1');
 
       expect(kitchenGatewayMock.emitDishUpdated).toHaveBeenCalledWith({
         dishId: 'dish-1',
-        dish_id: 'dish-1',
-        confirmedOrderCount: 15,
-        confirmed_order_count: 15,
-        preparedQuantity: 50,
-        prepared_quantity: 50,
-        isSoldOut: false,
-        is_sold_out: false,
+        prepared: 50,
+        confirmed: 15,
+        remaining: 33,
+        soldOut: false,
       });
     });
   });

@@ -7,6 +7,7 @@ import { DbModule } from '../db/db.module';
 import { AuthService } from './auth.service';
 import { EmailService } from './email.service';
 import { SmsService } from './sms.service';
+import { SocketAuthService } from './socket-auth.service';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
@@ -29,7 +30,13 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, EmailService, SmsService, JwtStrategy],
-  exports: [AuthService, PassportModule, SmsService],
+  providers: [
+    AuthService,
+    EmailService,
+    SmsService,
+    SocketAuthService,
+    JwtStrategy,
+  ],
+  exports: [AuthService, PassportModule, SmsService, SocketAuthService],
 })
 export class AuthModule {}

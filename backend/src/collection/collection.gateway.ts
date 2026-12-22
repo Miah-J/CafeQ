@@ -1,54 +1,31 @@
 import {
+  OnGatewayInit,
   WebSocketGateway,
   WebSocketServer,
-  OnGatewayInit,
-  OnGatewayConnection,
-  OnGatewayDisconnect,
 } from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { Logger } from '@nestjs/common';
+import { Namespace } from 'socket.io';
+import { SocketAuthService } from '../auth/socket-auth.service';
 
-@WebSocketGateway({
-  namespace: '/server-lookup',
-  cors: {
-    origin: '*',
-  },
-})
-export class CollectionGateway
-  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
-{
-  private readonly logger = new Logger(CollectionGateway.name);
-
+@WebSocketGateway({ namespace: '/server-lookup' })
+export class CollectionGateway implements OnGatewayInit {
   @WebSocketServer()
-  server: Server;
+  private readonly server: Namespace;
 
-  afterInit() {
-    this.logger.log('Collection WebSocket Gateway initialized');
-  }
+  constructor(private readonly socketAuth: SocketAuthService) {}
 
-  handleConnection(client: Socket) {
-    this.logger.log(`Client connected to /server-lookup namespace: ${client.id}`);
-  }
-
-  handleDisconnect(client: Socket) {
-    this.logger.log(`Client disconnected from /server-lookup: ${client.id}`);
+  afterInit(namespace: Namespace): void {
+    this.socketAuth.protect(namespace, [
+      'ServingStaff',
+      'KitchenStaff',
+      'Admin',
+    ]);
   }
 
   emitItemCollected(orderId: string, orderItemId: string, status: string) {
-    if (this.server) {
-      this.server.emit('order:item_collected', { orderId, orderItemId, status });
-      this.logger.log(`Emitted order:item_collected for order ${orderId}, item ${orderItemId}`);
-    } else {
-      this.logger.warn('Socket.io server not initialized yet');
-    }
+    this.server.emit('order:item_collected', { orderId, orderItemId, status });
   }
 
   emitOrderCompleted(orderId: string, status: string) {
-    if (this.server) {
-      this.server.emit('order:completed', { orderId, status });
-      this.logger.log(`Emitted order:completed for order ${orderId}`);
-    } else {
-      this.logger.warn('Socket.io server not initialized yet');
-    }
+    this.server.emit('order:completed', { orderId, status });
   }
 }

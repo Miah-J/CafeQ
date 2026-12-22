@@ -4,6 +4,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import * as fs from 'fs';
 import helmet from 'helmet';
 import { join } from 'path';
+import { SocketAdapter } from './socket.adapter';
 
 export const UPLOADS_DIR = join(__dirname, '..', 'uploads');
 
@@ -11,9 +12,9 @@ export const UPLOADS_DIR = join(__dirname, '..', 'uploads');
 export function configureApp(app: NestExpressApplication): void {
   // The web app shows dish images from this origin.
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  app.enableCors({
-    origin: app.get(ConfigService).getOrThrow<string>('web.origin'),
-  });
+  const origin = app.get(ConfigService).getOrThrow<string>('web.origin');
+  app.enableCors({ origin });
+  app.useWebSocketAdapter(new SocketAdapter(app, origin));
 
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   app.useStaticAssets(UPLOADS_DIR, { prefix: '/uploads' });

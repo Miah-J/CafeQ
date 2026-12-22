@@ -5,12 +5,21 @@ import { useRouter } from "next/navigation";
 import { io, Socket } from "socket.io-client";
 import { Inbox } from "lucide-react";
 
+interface DishUpdate {
+  dishId: string;
+  prepared: number;
+  confirmed: number;
+  remaining: number;
+  soldOut: boolean;
+}
+
 interface KitchenDish {
   dishId: string;
   name: string;
   description: string | null;
   preparedQuantity: number;
   confirmedOrderCount: number;
+  remaining: number;
   isSoldOut: boolean;
 }
 
@@ -104,43 +113,39 @@ export default function KitchenDisplay() {
   };
 
   useEffect(() => {
+    const token = sessionStorage.getItem("token");
+    if (!token) return;
+
     void loadInitialData();
 
     // Establish WebSocket Connection to /kitchen namespace
-    socketRef.current = io("http://localhost:3001/kitchen");
+    socketRef.current = io("http://localhost:3001/kitchen", { auth: { token } });
 
     socketRef.current.on("connect", () => {
       console.log("Connected to /kitchen websocket namespace");
     });
 
-    socketRef.current.on("dish:updated", (data: any) => {
-      const incomingDishId = data.dishId || data.dish_id;
-      const incomingCount = data.confirmedOrderCount !== undefined ? data.confirmedOrderCount : data.confirmed_order_count;
-      const incomingPrepared = data.preparedQuantity !== undefined ? data.preparedQuantity : data.prepared_quantity;
-      const incomingSoldOut = data.isSoldOut !== undefined ? data.isSoldOut : data.is_sold_out;
-
-      if (!incomingDishId) return;
-
-      setDishes((prevDishes) => {
-        const index = prevDishes.findIndex((d) => d.dishId === incomingDishId);
-        if (index === -1) return prevDishes;
-
-        const updatedDishes = [...prevDishes];
-        updatedDishes[index] = {
-          ...updatedDishes[index],
-          confirmedOrderCount: incomingCount ?? updatedDishes[index].confirmedOrderCount,
-          preparedQuantity: incomingPrepared ?? updatedDishes[index].preparedQuantity,
-          isSoldOut: incomingSoldOut ?? updatedDishes[index].isSoldOut,
-        };
-        return updatedDishes;
-      });
+    socketRef.current.on("dish:updated", (update: DishUpdate) => {
+      setDishes((prevDishes) =>
+        prevDishes.map((dish) =>
+          dish.dishId === update.dishId
+            ? {
+                ...dish,
+                preparedQuantity: update.prepared,
+                confirmedOrderCount: update.confirmed,
+                remaining: update.remaining,
+                isSoldOut: update.soldOut,
+              }
+            : dish
+        )
+      );
 
       // Automatically reload tickets to pull new incoming orders
       void fetchTicketsSilently();
     });
 
     // Establish WebSocket Connection to /server-lookup namespace
-    serverSocketRef.current = io("http://localhost:3001/server-lookup");
+    serverSocketRef.current = io("http://localhost:3001/server-lookup", { auth: { token } });
 
     serverSocketRef.current.on("order:item_collected", () => {
       void fetchTicketsSilently();
@@ -338,7 +343,7 @@ export default function KitchenDisplay() {
                         </div>
                         <div style={{ display: "flex", justifyContent: "space-between", fontSize: "8px", fontWeight: "700", color: "rgba(114, 106, 99, 0.5)" }}>
                           <span>{percent}% COOKED</span>
-                          <span>{Math.max(0, dish.preparedQuantity - dish.confirmedOrderCount)} LEFT</span>
+                          <span>{dish.remaining} LEFT</span>
                         </div>
                       </div>
 

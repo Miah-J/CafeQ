@@ -56,7 +56,10 @@ export default function ServingLookup() {
 
   // Socket.IO real-time updates for /server-lookup namespace
   useEffect(() => {
-    socketRef.current = io("http://localhost:3001/server-lookup");
+    const token = sessionStorage.getItem("token");
+    if (!token) return;
+
+    socketRef.current = io("http://localhost:3001/server-lookup", { auth: { token } });
 
     socketRef.current.on("connect", () => {
       console.log("Connected to /server-lookup websocket namespace");

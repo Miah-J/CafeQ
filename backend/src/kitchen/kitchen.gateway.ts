@@ -1,56 +1,34 @@
 import {
+  OnGatewayInit,
   WebSocketGateway,
   WebSocketServer,
-  OnGatewayInit,
-  OnGatewayConnection,
-  OnGatewayDisconnect,
 } from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
-import { Logger } from '@nestjs/common';
+import { Namespace } from 'socket.io';
+import { SocketAuthService } from '../auth/socket-auth.service';
 
-@WebSocketGateway({
-  namespace: '/kitchen',
-  cors: {
-    origin: '*',
-  },
-})
-export class KitchenGateway
-  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
-{
-  private readonly logger = new Logger(KitchenGateway.name);
+export interface DishUpdate {
+  dishId: string;
+  prepared: number;
+  /** Portions in paid orders. */
+  confirmed: number;
+  /** Portions still for sale. Unpaid orders hold theirs too. */
+  remaining: number;
+  soldOut: boolean;
+}
 
+@WebSocketGateway({ namespace: '/kitchen' })
+export class KitchenGateway implements OnGatewayInit {
   @WebSocketServer()
-  server: Server;
+  private readonly server: Namespace;
 
-  afterInit() {
-    this.logger.log('Kitchen WebSocket Gateway initialized');
+  constructor(private readonly socketAuth: SocketAuthService) {}
+
+  /** Open to every signed-in user: the menu page shows live counts. */
+  afterInit(namespace: Namespace): void {
+    this.socketAuth.protect(namespace);
   }
 
-  handleConnection(client: Socket) {
-    this.logger.log(`Client connected to /kitchen namespace: ${client.id}`);
-  }
-
-  handleDisconnect(client: Socket) {
-    this.logger.log(`Client disconnected from /kitchen: ${client.id}`);
-  }
-
-  emitDishUpdated(payload: {
-    dishId: string;
-    dish_id: string;
-    confirmedOrderCount: number;
-    confirmed_order_count: number;
-    preparedQuantity: number;
-    prepared_quantity: number;
-    isSoldOut: boolean;
-    is_sold_out: boolean;
-  }) {
-    if (this.server) {
-      this.server.emit('dish:updated', payload);
-      this.logger.log(
-        `Emitted dish:updated for dish ${payload.dishId}. Confirmed count: ${payload.confirmedOrderCount}`,
-      );
-    } else {
-      this.logger.warn('Socket.io server not initialized yet');
-    }
+  emitDishUpdated(update: DishUpdate): void {
+    this.server.emit('dish:updated', update);
   }
 }

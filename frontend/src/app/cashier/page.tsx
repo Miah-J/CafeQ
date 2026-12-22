@@ -12,6 +12,14 @@ import {
 } from "lucide-react";
 import { io, Socket } from "socket.io-client";
 
+interface DishUpdate {
+  dishId: string;
+  prepared: number;
+  confirmed: number;
+  remaining: number;
+  soldOut: boolean;
+}
+
 interface Dish {
   id: string;
   name: string;
@@ -149,35 +157,26 @@ export default function CashierWorkspace() {
     const interval = setInterval(fetchMenu, 5000);
 
     // Establish WebSocket Connection to /kitchen namespace
-    socketRef.current = io("http://localhost:3001/kitchen");
+    socketRef.current = io("http://localhost:3001/kitchen", { auth: { token } });
 
     socketRef.current.on("connect", () => {
       console.log("Connected to /kitchen websocket namespace");
     });
 
-    socketRef.current.on("dish:updated", (data: any) => {
-      const incomingDishId = data.dishId || data.dish_id;
-      const incomingCount = data.confirmedOrderCount !== undefined ? data.confirmedOrderCount : data.confirmed_order_count;
-      const incomingPrepared = data.preparedQuantity !== undefined ? data.preparedQuantity : data.prepared_quantity;
-      const incomingSoldOut = data.isSoldOut !== undefined ? data.isSoldOut : data.is_sold_out;
-
-      if (!incomingDishId) return;
-
+    socketRef.current.on("dish:updated", (update: DishUpdate) => {
       setMenu((prevMenu) => {
         if (!prevMenu) return prevMenu;
 
-        const updatedDishes = prevMenu.dishes.map((dish) => {
-          if (dish.id === incomingDishId) {
-            const liveQty = Math.max(0, (incomingPrepared ?? dish.preparedQuantity) - (incomingCount ?? 0));
-            return {
-              ...dish,
-              preparedQuantity: incomingPrepared ?? dish.preparedQuantity,
-              liveQuantity: liveQty,
-              isSoldOut: incomingSoldOut ?? (liveQty <= 0),
-            };
-          }
-          return dish;
-        });
+        const updatedDishes = prevMenu.dishes.map((dish) =>
+          dish.id === update.dishId
+            ? {
+                ...dish,
+                preparedQuantity: update.prepared,
+                liveQuantity: update.remaining,
+                isSoldOut: update.soldOut,
+              }
+            : dish
+        );
 
         return {
           ...prevMenu,
