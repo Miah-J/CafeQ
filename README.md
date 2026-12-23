@@ -1,410 +1,633 @@
-# CaféQ — Campus Smart Cafeteria Pre-Ordering & Kitchen Operations Platform
-
 <div align="center">
 
-[![NestJS](https://img.shields.io/badge/NestJS-11.0-E0234E?style=for-the-badge&logo=nestjs&logoColor=white)](https://nestjs.com/)
-[![Next.js](https://img.shields.io/badge/Next.js-16.2-black?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
-[![React](https://img.shields.io/badge/React-19.2-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Redis](https://img.shields.io/badge/Redis-7.0-DC382D?style=for-the-badge&logo=redis&logoColor=white)](https://redis.io/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
-[![Jest](https://img.shields.io/badge/Jest-95%20Tests%20Passing-C21325?style=for-the-badge&logo=jest&logoColor=white)](https://jestjs.io/)
-[![License](https://img.shields.io/badge/License-Proprietary-yellow?style=for-the-badge)](LICENSE)
+# CafeQ
 
-<br/>
+**Order lunch from class, pay with M-Pesa, and walk past the queue.**
 
-**A high-concurrency, real-time campus cafeteria pre-ordering, digital wallet, and kitchen operations management system designed to eliminate peak lunch-hour queues, automate meal pickups, and prevent food waste.**
+A campus cafeteria system for students, the kitchen, the counter, the till and the office,
+built so that a plate can't be sold twice and a payment can't be counted twice.
 
-[System Architecture](#system-architecture) •
-[Key Metrics](#key-metrics--performance) •
-[Features by Role](#features-by-role) •
-[Engineering Deep Dives](#engineering-deep-dives) •
-[Tech Stack](#complete-tech-stack) •
-[Local Setup](#getting-started)
+[Screens](#screens) · [How it works](#how-an-order-works) · [Hard problems](#the-hard-problems) · [Architecture](#architecture) · [Tests](#tests) · [Run it](#run-it-locally) · [API](#api-reference)
+
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![NestJS](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-DC382D?logo=redis&logoColor=white)
+
+<img src="docs/screenshots/landing.webp" alt="CafeQ landing page: Order at 11:50, eat at 12:40, beside a large harvest bowl and a collection code" width="100%">
 
 </div>
 
----
+## What it does
 
-## Executive Summary & Problem Statement
+Lunch at a campus cafeteria happens all at once. Everyone arrives in the same hour, the kitchen
+guesses how much to cook, and popular dishes run out while people are still queueing for them.
 
-University dining halls and institutional cafeterias experience extreme demand spikes during narrow 60–90 minute lunch windows. In physical service models, this results in:
-* **Severe Queue Bottlenecks:** Students waiting 25–40 minutes in line just to place orders and pay.
-* **Kitchen Operational Blindness:** Chefs cooking reactively without real-time visibility into incoming demand spikes.
-* **Inventory Overselling & Food Waste:** Discrepancies between physical food prep and ticket queues.
-* **Uncollected Meals:** Orders abandoned due to schedule conflicts without refund mechanisms.
+CafeQ moves the ordering and paying out of the queue:
 
-**CaféQ** is a full-stack, enterprise-grade dining automation ecosystem. It introduces a high-concurrency pre-ordering pipeline, Safaricom Daraja M-Pesa STK push & in-app split-wallet payments, sub-3-second real-time Kitchen Display Systems (KDS), tablet-optimized pickup terminals, and an automated background refund engine for uncollected meals.
+- **Students** see what is left, order, pay by M-Pesa or wallet, and get a 6-character collection code.
+- **The kitchen** sees each paid order, what is in it and how long it has waited.
+- **The counter** types in the code and hands over each dish.
+- **The till** sells to walk-in customers from the same stock.
+- **Admins** run menus, refunds, staff accounts and reports.
 
----
+Anything a student paid for but didn't collect is refunded to their wallet at the end of the day.
 
-## Key Metrics & Performance
+## Screens
 
-| Metric | Measured Result | Benchmark / Target |
-| :--- | :--- | :--- |
-| **Jest Automated Unit Tests** | **95 / 95 Passing (100% Pass Rate)** | 11 Test Suites across all services |
-| **Kitchen Display (KDS) Latency** | **< 3.0 Seconds** | Real-time WebSocket order broadcast |
-| **Meal Pickup Turnaround Time** | **< 5.0 Minutes** | Reduced from 30+ min queue average |
-| **M-Pesa STK Push Settlement** | **< 30 Seconds** | 95% of transactions resolved within 30s |
-| **REST API Surface Area** | **50 Production Endpoints** | Full CRUD, RBAC, Webhooks & Analytics |
-| **Relational Data Schema** | **16 Tables + Triggers + Indexes** | Zero-loss CDC audit logs + pgcrypto |
-| **End-to-End Pilot Adoption** | **80%+ Unassisted Success Rate** | Multi-cohort trial (students & staff) |
+These are pictures of the working app. The people, orders and figures in them are sample data.
 
----
+### Student
 
-## System Architecture
+<table>
+  <tr>
+    <td width="25%"><img src="docs/screenshots/menu.webp" alt="Mobile menu with live portion counts for each dish"></td>
+    <td width="25%"><img src="docs/screenshots/order.webp" alt="Order page paying KES 150 from the wallet and KES 170 by M-Pesa"></td>
+    <td width="25%"><img src="docs/screenshots/waiting.webp" alt="Ticket waiting for the M-Pesa PIN"></td>
+    <td width="25%"><img src="docs/screenshots/ticket.webp" alt="Paid ticket with a large collection code"></td>
+  </tr>
+  <tr>
+    <td><b>Menu.</b> Portions update live, with filters for diet and price.</td>
+    <td><b>Order.</b> Pay from the wallet, by M-Pesa, or part each. Loyalty points take money off.</td>
+    <td><b>Payment.</b> The page follows the M-Pesa prompt by itself.</td>
+    <td><b>Ticket.</b> The code appears once the whole order is paid.</td>
+  </tr>
+</table>
 
-CaféQ is architected as a modular monolith on the backend with real-time bidirectional WebSocket namespaces, paired with a modern Next.js 16 App Router frontend serving five tailored operational interfaces.
+### Kitchen
+
+<img src="docs/screenshots/kitchen.webp" alt="Kitchen screen with one card per order, large codes, and a red card for an order waiting 19 minutes" width="100%">
+
+Big codes that can be read from across the room, the longest wait first, and orders older than
+15 minutes in red. Portions left run along the top, and staff can add more from the same screen.
+
+### Counter and till
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/server.webp" alt="Counter screen showing an order found by its code, with a hand over button for each dish"></td>
+    <td width="50%"><img src="docs/screenshots/cashier.webp" alt="Till with dishes on the left and the current sale on the right"></td>
+  </tr>
+  <tr>
+    <td><b>Counter.</b> Find the order by code, then hand over one dish at a time. Two counters can serve the same order.</td>
+    <td><b>Till.</b> Cash or M-Pesa for walk-ins, optionally linked to a student number.</td>
+  </tr>
+</table>
+
+### Admin
+
+<img src="docs/screenshots/analytics.webp" alt="Analytics page with revenue, orders, best sellers and slowest sellers for the last seven days" width="100%">
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/menus.webp" alt="Menu editor listing today's dishes with edit, sold out and remove buttons"></td>
+    <td width="50%"><img src="docs/screenshots/orders.webp" alt="Order list with status, amount, payment method and a refund button"></td>
+  </tr>
+  <tr>
+    <td><b>Menus.</b> Plan a day, upload photos, publish, and change portions during service.</td>
+    <td><b>Orders.</b> Every order with its payment, single refunds and CSV export.</td>
+  </tr>
+</table>
+
+### The lunch rush
+
+<img src="docs/screenshots/rush.webp" alt="Lunch rush simulation: 300 students, 50 bowls, 50 sold and 250 told no" width="100%">
+
+The landing page lets visitors race 300 simulated students for 50 bowls. This version runs only in
+the browser, to explain the rule. The real rule is tested against the API: see
+[Never sell a plate twice](#1-never-sell-a-plate-twice).
+
+## How an order works
 
 ```mermaid
-flowchart TD
-    subgraph Clients["Frontend Clients (Next.js 16 + React 19)"]
-        A[Student Web App]
-        B[Kitchen Display Screen]
-        C[Server Tablet Kiosk]
-        D[Cashier POS Terminal]
-        E[Admin Analytics Portal]
-    end
+sequenceDiagram
+    actor S as Student
+    participant W as Web app
+    participant A as API
+    participant R as Redis
+    participant P as PostgreSQL
+    participant M as M-Pesa
 
-    subgraph Gateway["API & Real-time Layer (NestJS 11)"]
-        G[REST Controllers - 50 Endpoints]
-        WS1[Socket.IO Gateway: /kitchen]
-        WS2[Socket.IO Gateway: /collection]
-        Guards[JWT Auth & RBAC Guards]
-    end
-
-    subgraph CoreServices["Domain Services Layer"]
-        S_Auth[Auth & SMS Service]
-        S_Menu[Menu & Inventory Service]
-        S_Order[Order & Reference Service]
-        S_Pay[Payment & Wallet Engine]
-        S_Refund[Automated Refund Worker]
-        S_Loyalty[Loyalty Trigger Engine]
-        S_Analytics[Analytics & Aggregations]
-    end
-
-    subgraph DataStore["Persistence & Caching"]
-        PG[(PostgreSQL 16\n16 Tables + Triggers + pgcrypto)]
-        Redis[(Redis 7\nLua Atomic Counters & Locks)]
-    end
-
-    subgraph External["External Integrations"]
-        MPESA[Safaricom Daraja API\nSTK Push & B2C Refunds]
-        SMS[Africa's Talking / KenyaSMS API\nOTP & Transaction Receipts]
-    end
-
-    A & B & C & D & E -->|HTTP / REST| G
-    B & C <-->|WebSockets| WS1 & WS2
-    G --> Guards --> CoreServices
-
-    S_Menu <-->|Atomic Lua Eval| Redis
-    S_Order --> PG
-    S_Pay -->|C2B STK Push| MPESA
-    S_Pay --> PG
-    S_Refund -->|B2C Auto Refund| MPESA
-    S_Refund --> PG
-    S_Auth --> SMS
-    S_Order --> SMS
-    PG -.->|PL/pgSQL Trigger| S_Loyalty
+    S->>W: Choose dishes, press Pay
+    W->>A: POST /orders
+    A->>R: Reserve portions (Lua script)
+    A->>P: Check saved orders, save the order as PENDING
+    W->>A: POST /payments/pay
+    A->>P: Take the wallet part, if any
+    A->>M: Send a prompt for the rest
+    M-->>S: Enter your PIN
+    M-->>A: Callback (a hint, not proof)
+    A->>M: Ask what really happened
+    M-->>A: Paid
+    A->>P: Settle once, confirm the order, create the code
+    A-->>W: Live stock update
+    W-->>S: Collection code
 ```
 
----
+An order is always in one of these states:
 
-## Features by Role
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> CONFIRMED: fully paid
+    PENDING --> FAILED: payment declined
+    PENDING --> EXPIRED: not paid in time
+    CONFIRMED --> PARTIALLY_COLLECTED: some dishes handed over
+    CONFIRMED --> COLLECTED: everything handed over
+    CONFIRMED --> REFUNDED: nothing collected
+    PARTIALLY_COLLECTED --> COLLECTED
+    PARTIALLY_COLLECTED --> PARTIALLY_REFUNDED: the rest refunded
+```
 
-CaféQ delivers role-specific user journeys backed by granular JWT Role-Based Access Control (`Student`, `KitchenStaff`, `ServingStaff`, `Cashier`, `Admin`):
+When an order fails or expires, its portions go back on sale, and any wallet money and points it
+used are returned.
 
-### 1. Student Mobile Portal
-* **Live Dynamic Menu Browsing:** Displays current day’s dishes with real-time Redis availability counters.
-* **Dietary & Allergen Filtering:** One-click filter chips for *Halal*, *Vegetarian*, *Vegan*, *Gluten-Free*, and *Dairy-Free*.
-* **Persistent Cart & Session Recovery:** Client-side cart persistence across browser tabs and refreshed sessions.
-* **Flexible Checkout & Split Tender:**
-  * Direct Safaricom Daraja M-Pesa STK Push to phone.
-  * In-app digital wallet payment.
-  * **Split payment:** Pay partial amount from wallet, trigger STK Push for remainder.
-* **Pickup Verification:** Generates a unique 6-character tamper-proof alphanumeric pickup code sent via in-app banner and SMS receipt.
-* **Automated Loyalty Points:** Accrues 1 loyalty point per 10 KES spent upon order collection, with built-in redemption caps.
+## The hard problems
 
-### 2. Real-Time Kitchen Display System (KDS)
-* **Zero-Refresh Order Queue:** Sub-3-second real-time ticket sync via WebSocket `/kitchen` namespace.
-* **Visual Capacity Meters:**
-  * **Normal State (< 80%):** Standard prep counter.
-  * **Amber Alert (80%–99%):** Warning threshold indicating imminent sell-out.
-  * **Sold-Out Banner (100%):** Automatically marks dish sold-out and locks orders.
-* **Operational Header:** Live window clock, batch summary counts, and serving phase status.
+### 1. Never sell a plate twice
 
-### 3. Food Server Collection Kiosk
-* **Tablet-Optimized UI:** Designed for touch monitors with large touch targets and an on-screen numerical keypad.
-* **Fast Reference Code Lookup:** Instant verification of 6-character pickup codes.
-* **Station-Level Item Dispatch:** Food servers mark individual items collected as students move down the counter.
-* **Auto-Order Finalization:** Orders automatically transition to `COLLECTED` status once all line items are fulfilled.
+Hundreds of people may order the last portions within seconds. Two layers handle it.
 
-### 4. Walk-In Cashier POS Terminal
-* **Two-Panel Cashier Layout:** Left-side dish selection catalog; right-side live order summary.
-* **Hybrid Tender Support:** Accommodates walk-in students paying via physical Cash or on-the-spot M-Pesa push.
-* **Unified Accounting:** Generates identical reference numbers and feeds the same kitchen queue and analytics stream.
-
-### 5. Admin Management & Business Intelligence
-* **Live Revenue Analytics:** Real-time gross revenue, sales-by-dish, and category distributions (Meals, Beverages, Snacks) using Recharts.
-* **Dynamic Menu Publishing:** Publish active daily menus, modify dish prices, upload meal images, and dynamically adjust prepared portions on the fly.
-* **Academic Calendar Correlation:** Correlates daily order demand against Exam Weeks and Semester Breaks.
-* **Staff Provisioning & Security Audit:** Administrative creation of Cashier, Server, and Kitchen accounts with full audit log views.
-* **Financial Export:** Instant one-click CSV export of order logs, revenue summaries, and uncollected refunds.
-
----
-
-## Engineering Deep Dives
-
-### 1. High-Concurrency Inventory Reservation via Redis Lua Scripts
-In a peak campus dining window, hundreds of students may attempt to checkout the last remaining 10 portions of a popular dish within seconds. Standard database `SELECT -> UPDATE` patterns cause race conditions or row-lock contention.
-
-CaféQ offloads stock reservation to Redis using an atomic Lua script (`EVAL`):
+**Redis turns most buyers away quickly.** A Lua script checks and reduces the count in one step, so
+no other request can slip in between:
 
 ```lua
--- Atomic stock check & decrement script executed in Redis
-local key = KEYS[1]
-local quantity = tonumber(ARGV[1])
-local current = redis.call('GET', key)
-
-if current == false then
-    return -2 -- Key does not exist
-end
-
-local current_qty = tonumber(current)
-if current_qty >= quantity then
-    local next_val = redis.call('DECRBY', key, quantity)
-    return next_val -- Successfully decremented
-else
-    return -1 -- Insufficient stock (Prevent overselling)
-end
-```
-* **Atomicity:** The entire evaluation and decrement runs in a single Redis thread step, guaranteeing zero negative inventory.
-* **Compensatory Rollback:** If an M-Pesa STK Push fails or times out after 3 retries, a compensating transaction automatically increments the Redis portion count back to the pool.
-
-### 2. Idempotent Automated Uncollected Order Refund Engine
-Students occasionally pre-order food but fail to collect before the serving window terminates. Leaving orders open causes accounting discrepancies and customer dissatisfaction.
-
-CaféQ implements an automated, scheduled background worker (`@nestjs/schedule`):
-1. **Targeted Scanning:** Runs at window close and queries uncollected orders utilizing a PostgreSQL partial index:
-   ```sql
-   CREATE INDEX idx_orders_uncollected ON orders(status) 
-   WHERE status NOT IN ('COLLECTED', 'REFUNDED');
-   ```
-2. **Autonomous Daraja B2C Disbursement:** Automatically triggers a Business-to-Customer (B2C) M-Pesa refund back to the student's registered mobile phone.
-3. **Resilient Wallet Fallback:** If the Safaricom B2C API endpoint is unavailable or times out, the engine catches the failure, credits the refund amount directly to the student's in-app digital wallet, and records a compensatory audit record.
-4. **Idempotency Guarantee:** State transitions to `REFUNDED` are wrapped in database transactions, preventing double-refunds during transient network retries.
-
-### 3. Kenya Data Protection Act (KDPA 2019) & Cryptographic Storage
-To adhere to stringent data protection regulations regarding Personally Identifiable Information (PII):
-* **At-Rest Column Encryption:** Student full names and phone numbers are encrypted inside PostgreSQL using `pgcrypto` symmetric keys:
-  ```sql
-  -- Storage using AES encryption
-  INSERT INTO users (email, password_hash, role, full_name, phone_number)
-  VALUES ($1, $2, $3, pgp_sym_encrypt($4, $KEY), pgp_sym_encrypt($5, $KEY));
-  ```
-* **CDC Audit Logs with Sanitization:** A PostgreSQL `AFTER INSERT OR UPDATE OR DELETE` trigger captures all table mutations into `audit_logs`, stripping raw encryption keys and sensitive binary blobs before persisting JSON diffs.
-
----
-
-## Complete Tech Stack
-
-| Domain | Technology | Version | Purpose |
-| :--- | :--- | :--- | :--- |
-| **Backend Framework** | NestJS | `^11.0.1` | Modular enterprise backend architecture |
-| **Language** | TypeScript | `^5.7.3` | End-to-end type safety |
-| **Frontend Framework** | Next.js (App Router) | `16.2.9` | Server-rendered & client-optimized SPA |
-| **UI Library** | React | `19.2.4` | Component state & reactive views |
-| **Styling** | Tailwind CSS | `^4.0.0` | Utility-first responsive styling & dark mode |
-| **Database** | PostgreSQL | `16+` | Relational storage, ACID transactions, pgcrypto |
-| **ORM** | TypeORM | `^1.0.0` | Entity modeling & migration orchestration |
-| **Cache & Concurrency** | Redis & `ioredis` | `^5.11.1` | Atomic Lua scripting & portion tracking |
-| **Real-Time WebSockets**| Socket.IO | `^4.8.1` | Sub-3s kitchen display synchronization |
-| **Job Scheduling** | `@nestjs/schedule` | `^6.1.3` | Scheduled window-close refund cron jobs |
-| **Payments Integration**| Safaricom Daraja API | REST | M-Pesa STK Push (C2B) & B2C Payouts |
-| **SMS Gateway** | Africa's Talking / KenyaSMS | REST | OTP verification & 6-char pickup SMS |
-| **Authentication** | Passport & JWT | `^11.0.2` | Stateless RBAC security tokens |
-| **Data Visualization** | Recharts | `^3.9.1` | Financial analytics & sales trend graphs |
-| **Testing** | Jest & ts-jest | `^30.0.0` | Comprehensive unit and integration test suite |
-
----
-
-## Database Architecture
-
-The system operates across **16 normalized relational tables** engineered for high consistency and auditability:
-
-```
-├── users                      # Base credentials, role enum, pgcrypto encrypted PII
-├── students                   # Student ID numbers and foreign key bindings
-├── administrators             # Admin departments and permissions
-├── cashiers                   # Cashier station assignment records
-├── wallets                    # In-app digital wallet ledger balances
-├── menus                      # Daily menu dates and activation flags
-├── dishes                     # Prices, dietary tags, prepared portion counts
-├── orders                     # Total amounts, timestamps, lifecycle states
-├── order_items                # Specific dishes, quantities, and per-item statuses
-├── payments                   # M-Pesa references, payment types, failure reasons
-├── reference_numbers          # Cryptographic 6-char alphanumeric pickup codes
-├── loyalty_accounts           # Point balances per student
-├── loyalty_transactions       # Earn, redeem, and refund point ledger
-├── kitchen_tickets            # Preparation pipeline statuses (Queued, Preparing, Ready)
-├── academic_events            # Exam weeks and semester breaks for demand tracking
-└── audit_logs                 # Change Data Capture (CDC) table mutation history
+local current = redis.call('GET', KEYS[1])
+if not current then return -1 end
+if tonumber(current) < tonumber(ARGV[1]) then return -2 end
+return redis.call('DECRBY', KEYS[1], ARGV[1])
 ```
 
----
+**PostgreSQL has the last word.** A Redis count can be wrong after a crash or a restore. So the
+transaction that saves an order also locks the dish and counts the portions in saved orders. If
+Redis was too generous, the order is still refused.
 
-## Testing & Quality Assurance
+An unpaid order holds its portions for 10 minutes, or up to 30 while an M-Pesa prompt is open.
 
-CaféQ maintains rigorous test coverage verifying all core business workflows, edge cases, and failure recoveries.
+The integration test sends 300 students' orders for 50 plates and expects exactly 50 sales. Other
+tests wipe Redis, or bring it back with an old count, and expect the same result.
+
+Code: [`stock.service.ts`](backend/src/menus/stock.service.ts),
+[`reservation-expiry.service.ts`](backend/src/orders/reservation-expiry.service.ts)
+
+### 2. Never trust a payment callback
+
+M-Pesa reports results by calling a public URL, and the callback isn't signed. Anyone who finds
+the URL could post "payment successful".
+
+CafeQ treats a callback only as a hint. It then asks M-Pesa directly, and only that answer moves
+money. The same check runs every 5 seconds for open payments, so a lost callback doesn't lose a
+payment.
+
+- **One place settles payments.** It locks the order and the payment, and does nothing if the payment is already settled. Ten confirmations racing each other credit one top-up.
+- **Each callback URL is unique.** It ends in an HMAC of the payment ID, which finds the payment even when M-Pesa's reply to the original request was lost.
+- **Unclear answers stay open.** A timeout isn't treated as a failure, because the student may still have paid.
+- **Late money is kept.** If a payment arrives after the order expired, it goes to the student's wallet.
+- **Prompts aren't resent automatically.** A blind retry could charge someone twice.
+
+Code: [`settlement.service.ts`](backend/src/payments/settlement.service.ts),
+[`daraja.provider.ts`](backend/src/payments/providers/daraja.provider.ts),
+[`callback-key.ts`](backend/src/payments/callback-key.ts)
+
+### 3. A wallet that always adds up
+
+Every change to a balance is also a row in `wallet_entries`, written in the same transaction. The
+balance is always the sum of its entries.
+
+Each entry has a key that names its cause, such as `refund:<order id>`. Using a key again does
+nothing, so a repeated job or request can't pay twice. Row locks stop two browser tabs from
+spending the same money, and a database constraint refuses a negative balance.
+
+Code: [`wallet.service.ts`](backend/src/payments/wallet.service.ts)
+
+### 4. Refund what was paid, not what it cost
+
+At 23:59 Nairobi time, a job refunds every paid dish that nobody collected.
+
+Refunds use the money actually paid, not the menu price. If points covered part of the order, the
+refund returns money and points in proportion, rounded down to whole shillings and never more than
+was paid. Student refunds go to the CafeQ wallet, not back to M-Pesa. Walk-in customers without an
+account are refunded in cash at the counter.
+
+Running the job twice at the same moment still refunds once, and an item can't be both collected
+and refunded.
+
+Code: [`refund.service.ts`](backend/src/refund/refund.service.ts),
+[`refund-calculator.ts`](backend/src/refund/refund-calculator.ts)
+
+### 5. Reports that match the money
+
+Joining orders, items and payments in one query repeats rows, which quietly inflates totals. Each
+table is added up before it is joined, so a lunch paid in two parts counts once. Top-ups don't
+count as revenue until they are spent, refunds are subtracted, and days follow Nairobi time.
+
+Code: [`analytics.service.ts`](backend/src/analytics/analytics.service.ts)
+
+## Security
+
+| Area | What CafeQ does |
+|---|---|
+| Access | JWT sign-in with five roles. Another student's order returns 404, the same as one that doesn't exist |
+| Passwords | Hashed with bcrypt and never returned by the API |
+| Verification codes | Created with a secure random generator, valid for 10 minutes, locked after 5 wrong guesses |
+| Rate limits | 10 requests a minute per IP address on each sign-in and account route |
+| Personal data | Names and phone numbers are encrypted in PostgreSQL with `pgcrypto` |
+| Audit log | Database triggers record changes to users and payments, without names, phone numbers or password hashes |
+| Uploads | JPEG, PNG and WebP up to 5 MB, identified by their content instead of their name |
+| Browser access | One allowed origin for the API and live updates, plus Helmet's security headers |
+| Live updates | Every socket needs a valid token, and collection events are for staff only |
+| Settings | The API won't start with missing, placeholder or previously published secrets |
+
+## Architecture
+
+The API is one NestJS application split into modules. PostgreSQL holds the truth, and Redis holds
+fast counters and short-lived codes.
+
+```mermaid
+flowchart LR
+    subgraph Web["Web app: Next.js 16, React 19"]
+        ST[Student]
+        KI[Kitchen]
+        CO[Counter]
+        TI[Till]
+        AD[Admin]
+    end
+
+    subgraph API["API: NestJS 11"]
+        HTTP["REST routes<br/>JWT, roles, validation"]
+        WS["Socket.IO<br/>/kitchen, /server-lookup"]
+        SVC["Auth, menus, orders, payments,<br/>collection, refunds, loyalty, analytics"]
+        JOBS["Background jobs<br/>confirm payments, expire orders, refund"]
+    end
+
+    PG[(PostgreSQL)]
+    RE[(Redis)]
+    MP[M-Pesa Daraja]
+    MSG[Email and SMS]
+
+    Web -->|HTTP| HTTP
+    WS -->|live updates| Web
+    HTTP --> SVC
+    JOBS --> SVC
+    SVC --> WS
+    SVC --> PG
+    SVC --> RE
+    SVC <--> MP
+    SVC --> MSG
+```
+
+| Job | Runs | Does |
+|---|---|---|
+| Confirm payments | Every 5 seconds | Asks M-Pesa about open payments. Older ones are checked once a minute |
+| Expire orders | Every minute | Cancels unpaid orders and puts their portions back on sale |
+| Refund | 23:59 Nairobi time | Refunds paid dishes that weren't collected |
+
+### Built with
+
+| Part | Technology | Why |
+|---|---|---|
+| Web app | Next.js 16, React 19, CSS Modules, Tailwind CSS 4 | One app with a separate page for each role |
+| Charts | Recharts | Admin reports |
+| API | NestJS 11, TypeScript | Clear modules, guards and validation |
+| Database | PostgreSQL, TypeORM 1 | Transactions and row locks for money and stock |
+| Counters and codes | Redis, ioredis | Atomic scripts and values that expire |
+| Live updates | Socket.IO | Stock and collection changes without refreshing |
+| Payments | Safaricom Daraja | M-Pesa prompts (STK Push) and status checks |
+| Messages | Nodemailer, KenyaSMS | Codes, reset links and payment confirmations |
+| Tests | Jest, Supertest, Testcontainers | Integration tests against real PostgreSQL and Redis |
+
+### Data model
+
+```mermaid
+erDiagram
+    users ||--o| students : "is a"
+    users ||--o| cashiers : "is a"
+    users ||--o| administrators : "is a"
+    users ||--o| wallets : has
+    users ||--o{ wallet_entries : "moves money"
+    users ||--o{ orders : places
+    menus ||--o{ dishes : lists
+    orders ||--|{ order_items : contains
+    dishes ||--o{ order_items : "sold as"
+    orders ||--o{ payments : "paid by"
+    orders ||--o| reference_numbers : "collected with"
+    students ||--o| loyalty_accounts : has
+    loyalty_accounts ||--o{ loyalty_transactions : records
+```
+
+`audit_logs` and `academic_events` (exam weeks and breaks, shown in the reports) stand alone.
+
+<details>
+<summary><b>What each table holds</b></summary>
+
+| Table | Holds |
+|---|---|
+| `users` | Sign-in details, role, encrypted name and phone number |
+| `students`, `cashiers`, `administrators` | Details for one role, such as the student number |
+| `menus`, `dishes` | A day's menu, prices, diet tags and portions made |
+| `orders`, `order_items` | What was ordered, at what price, and what was collected |
+| `payments` | Every payment, top-up and refund, with the reason when one fails |
+| `wallets`, `wallet_entries` | Current balance, and every change to it |
+| `reference_numbers` | The 6-character collection codes |
+| `loyalty_accounts`, `loyalty_transactions` | Points and how they were earned or spent |
+| `academic_events` | Exam weeks and semester breaks |
+| `audit_logs` | Changes to users and payments |
+| `kitchen_tickets` | Left over from an early design and not used |
+
+</details>
+
+### Loyalty points
+
+- 1 point for every KES 10 spent on an order that is collected.
+- 1 point takes KES 1 off. At least 50 points at a time, up to 30% of an order, 3 times a day.
+- Points used on a dish that is refunded are given back.
+
+## Tests
+
+**227 tests: 124 unit and 103 integration.** Integration tests start real PostgreSQL and Redis
+containers, build the schema with the same migrations, and call the real API.
+
+| Integration suite | Tests | Examples of what it proves |
+|---|---:|---|
+| Reservations | 18 | 300 students buy exactly 50 plates; an old Redis count can't oversell |
+| Analytics | 18 | A split payment counts once; refunds are subtracted |
+| Access | 16 | Other people's orders stay hidden; fake images are refused |
+| Settlement | 15 | A forged callback changes nothing; ten confirmations credit one top-up |
+| Wallet | 14 | Two tabs can't spend the same balance; the balance equals its entries |
+| Refunds | 10 | Two jobs at once refund once; unpaid orders aren't refunded |
+| Live updates | 9 | No token, no connection; students can't follow the counter |
+| Migrations | 3 | They build the schema once and can adopt an older database |
 
 ```bash
-# Execute Jest unit test suites
 cd backend
-npm test
+npm test            # unit tests
+npm run test:int    # integration tests, needs Docker running
 ```
 
-### Verified Test Suites:
-```
-PASS src/app.controller.spec.ts
-PASS src/users/users.service.spec.ts
-PASS src/orders/reference.service.spec.ts
-PASS src/loyalty/loyalty.service.spec.ts
-PASS src/kitchen/kitchen.service.spec.ts
-PASS src/collection/collection.service.spec.ts
-PASS src/refund/refund.service.spec.ts
-PASS src/orders/orders.service.spec.ts
-PASS src/menus/menus.service.spec.ts
-PASS src/payments/payments.service.spec.ts
-PASS src/auth/auth.service.spec.ts
+## Run it locally
 
-Test Suites: 11 passed, 11 total
-Tests:       95 passed, 95 total
-Snapshots:   0 total
-Time:        100% Pass Rate
-```
+You need **Node.js 22**, **Docker** and **Git**. M-Pesa, email and SMS are simulated by default, so
+no accounts or keys are needed.
 
----
-
-## Getting Started
-
-### Prerequisites
-* **Node.js:** `v20.x` or `v22.x`
-* **PostgreSQL:** `v15+` (with `uuid-ossp` and `pgcrypto` extensions enabled)
-* **Redis:** `v6+` or `v7+`
-* **Git**
-
----
-
-### 1. Clone & Install Dependencies
+### 1. Get the code
 
 ```bash
-# Clone the repository
 git clone https://github.com/Miah-J/CafeQ.git
 cd CafeQ
-
-# Install Backend dependencies
-cd backend
-npm install
-
-# Install Frontend dependencies
-cd ../frontend
-npm install
+npm install --prefix backend
+npm install --prefix frontend
 ```
 
----
+### 2. Start PostgreSQL, Redis and a test inbox
 
-### 2. Configure Environment Variables
+```bash
+docker run -d --name cafeq-postgres -e POSTGRES_PASSWORD=choose-a-password -e POSTGRES_DB=cafeq -p 127.0.0.1:5432:5432 postgres:16-alpine
+docker run -d --name cafeq-redis -p 127.0.0.1:6379:6379 redis:7-alpine
+docker run -d --name cafeq-mail -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit
+```
 
-Create a `.env` file in the root directory:
+### 3. Add your settings
+
+Copy `.env.example` to `.env` in the project's main folder and fill in three values:
 
 ```env
-# Database
-DATABASE_URL=postgresql://postgres:your_password@localhost:5432/cafeq
-
-# Redis
-REDIS_URL=redis://localhost:6379
-
-# Security & Secrets
-JWT_SECRET=your_super_secret_jwt_key_here
-PGCRYPTO_KEY=your_secure_pgcrypto_aes_key
-
-# Safaricom Daraja M-Pesa Configuration
-MPESA_CONSUMER_KEY=your_daraja_consumer_key
-MPESA_CONSUMER_SECRET=your_daraja_consumer_secret
-MPESA_PASSKEY=bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72dec1144c9f3
-MPESA_SHORTCODE=174379
-MPESA_CALLBACK_URL=https://your-tunnel-domain.serveo.net/payments/mpesa/callback
-MPESA_SIMULATE=true
-
-# SMS Gateway
-KENYASMS_API_KEY=your_sms_api_key
-KENYASMS_SENDER_ID=CafeQ
-SMS_SANDBOX=true
+DATABASE_URL=postgresql://postgres:choose-a-password@localhost:5432/cafeq
+JWT_SECRET=<first generated value>
+PGCRYPTO_KEY=<second generated value>
 ```
 
----
-
-### 3. Initialize Database & Seed Data
-
-Run the PostgreSQL schema and migrations:
+Run this twice to generate the two secrets:
 
 ```bash
-# Run schema and migrations against PostgreSQL
-psql -U postgres -d cafeq -f database/schema.sql
-psql -U postgres -d cafeq -f database/migrations.sql
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
 
-# Seed initial test users and active menu
+Keep `PGCRYPTO_KEY` safe. Names and phone numbers can't be read without it.
+
+### 4. Create the tables and sample data
+
+```bash
 cd backend
+npm run migration:run
 node seed-test-users.js
-node seed-active-menu.js
 node seed-wallet.js
+node seed-active-menu.js
 ```
 
----
+Add the admin and kitchen accounts, using your own `PGCRYPTO_KEY`:
 
-### 4. Running the Development Servers
-
-#### Start Backend API & WebSockets (Port 3001)
 ```bash
-cd backend
+docker cp ../database/seed.sql cafeq-postgres:/tmp/seed.sql
+docker exec cafeq-postgres psql -U postgres -d cafeq -v pgcrypto_key=YOUR_PGCRYPTO_KEY -f /tmp/seed.sql
+```
+
+### 5. Start it
+
+```bash
+# In backend
 npm run start:dev
-```
 
-#### Start Frontend Client (Port 3000)
-```bash
-cd frontend
+# In frontend, in a second terminal
 npm run dev
 ```
 
-#### (Optional) Expose Webhooks for M-Pesa Sandbox Callbacks
-```bash
-# Starts an automated SSH tunnel to forward callbacks to localhost:3001
-node start_tunnel.js
+Open **http://localhost:3000**. The API runs on port 3001, and emails and texts arrive at
+http://localhost:8025.
+
+| Role | Email | Password | Opens |
+|---|---|---|---|
+| Student | `student@strathmore.edu` | `password123` | `/menu` |
+| Cashier | `cashier@strathmore.edu` | `password123` | `/cashier` |
+| Serving staff | `server@cafeq.com` | `password123` | `/server` |
+| Kitchen | `kitchen@cafeq.com` | `admin123` | `/kitchen` |
+| Admin | `admin@cafeq.com` | `admin123` | `/admin` |
+
+These passwords are public. Use them only on your own computer.
+
+New students can sign up only with an `@strathmore.edu` address. Locally, codes go to the test inbox,
+so the address doesn't have to exist.
+
+<details>
+<summary><b>All settings</b></summary>
+
+| Setting | Needed | Meaning |
+|---|---|---|
+| `DATABASE_URL` | Yes | PostgreSQL address |
+| `REDIS_URL` | Yes | Redis address |
+| `JWT_SECRET` | Yes | Signs sign-in tokens, at least 32 characters |
+| `PGCRYPTO_KEY` | Yes | Encrypts names and phone numbers, at least 32 characters |
+| `WEB_ORIGIN` | Yes | The only web address the API accepts |
+| `MPESA_MODE` | Yes | `simulate` approves after 3 seconds, `daraja` uses Safaricom |
+| `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_PASSKEY`, `MPESA_SHORTCODE`, `MPESA_CALLBACK_URL` | With `daraja` | Your Daraja app's details |
+| `MPESA_BASE_URL` | No | Safaricom's sandbox by default |
+| `PUBLIC_API_URL` | No | Used in links to uploaded photos |
+| `SMTP_URL` | In production | The local test inbox by default |
+| `SMS_MODE` | No | `simulate` sends texts to the inbox, `live` uses KenyaSMS |
+| `KENYASMS_API_KEY` | With `live` | Your KenyaSMS key |
+| `NEXT_PUBLIC_API_URL` | No | API address used by the web app, `http://localhost:3001` by default. Set it before building |
+
+</details>
+
+<details>
+<summary><b>Using the M-Pesa sandbox</b></summary>
+
+1. Create an app on the [Daraja portal](https://developer.safaricom.co.ke) and copy its details into `.env`.
+2. Set `MPESA_MODE=daraja`.
+3. Set `MPESA_CALLBACK_URL` to a public address that reaches your API, ending in `/payments/mpesa/callback`. CafeQ adds the payment's own key to the end.
+4. Restart the API.
+
+`node start_tunnel.js` can open a temporary public address through serveo.net and write it to `.env`.
+It makes your local API reachable from the internet while it runs.
+
+</details>
+
+## API reference
+
+Every route needs a sign-in token unless it is marked public.
+
+<details>
+<summary><b>Accounts</b></summary>
+
+| Method | Route | Who |
+|---|---|---|
+| POST | `/auth/register/send-otp` | Public |
+| POST | `/auth/register` | Public |
+| POST | `/auth/login` | Public |
+| POST | `/auth/forgot-password` | Public |
+| POST | `/auth/reset-password` | Public |
+| GET | `/auth/me` | Signed in |
+| POST | `/auth/provision` | Admin |
+
+</details>
+
+<details>
+<summary><b>Menus</b></summary>
+
+| Method | Route | Who |
+|---|---|---|
+| GET | `/menus/active` | Public |
+| GET, POST | `/menus` | Admin |
+| PATCH, DELETE | `/menus/:menuId` | Admin |
+| POST | `/menus/:menuId/publish` | Admin |
+| POST | `/menus/:menuId/unpublish` | Admin |
+| POST | `/menus/:menuId/dishes` | Admin |
+| PATCH | `/menus/dishes/:dishId` | Admin, kitchen |
+| PATCH | `/menus/dishes/:dishId/sold-out` | Admin, kitchen |
+| DELETE | `/menus/dishes/:dishId` | Admin |
+| POST | `/menus/upload-image` | Admin |
+
+</details>
+
+<details>
+<summary><b>Orders and payments</b></summary>
+
+| Method | Route | Who |
+|---|---|---|
+| POST | `/orders` | Signed in |
+| GET | `/orders/:id` | Its owner, admin, or a cashier for counter orders |
+| GET | `/orders/student/:studentNumber` | Cashier |
+| POST | `/orders/cashier` | Cashier |
+| POST | `/payments/pay` | The order's owner |
+| POST | `/payments/stk-push` | The order's owner |
+| POST | `/payments/wallet/topup` | Signed in |
+| GET | `/payments/wallet/balance` | Signed in |
+| GET | `/payments/history` | Signed in |
+| GET | `/payments/status/:orderId` | Anyone allowed to see the order |
+| GET | `/payments/status/payment/:paymentId` | The payment's owner |
+| POST | `/payments/mpesa/callback/:key` | Public, for M-Pesa |
+
+</details>
+
+<details>
+<summary><b>Kitchen, counter, refunds and loyalty</b></summary>
+
+| Method | Route | Who |
+|---|---|---|
+| GET | `/kitchen/dishes` | Kitchen, serving staff, admin |
+| GET | `/kitchen/tickets` | Kitchen, serving staff, admin |
+| GET | `/collection/lookup/:referenceCode` | Serving staff, admin |
+| POST | `/collection/collect/:orderItemId` | Serving staff |
+| POST | `/refund/trigger` | Admin |
+| POST | `/refund/order/:orderId` | Admin |
+| GET | `/loyalty/status` | Signed in |
+| GET | `/loyalty/history` | Signed in |
+| GET | `/loyalty/admin/stats` | Admin |
+
+</details>
+
+<details>
+<summary><b>Reports</b></summary>
+
+All of these are for admins.
+
+| Method | Route |
+|---|---|
+| GET | `/analytics/revenue` |
+| GET | `/analytics/orders` |
+| GET | `/analytics/low-stock` |
+| GET | `/analytics/records` |
+| GET | `/analytics/dashboard` |
+| GET | `/analytics/export-csv` |
+| GET, POST | `/analytics/academic-events` |
+| DELETE | `/analytics/academic-events/:id` |
+
+</details>
+
+<details>
+<summary><b>Live updates (Socket.IO)</b></summary>
+
+| Namespace | Event | Who | Sent when |
+|---|---|---|---|
+| `/kitchen` | `dish:updated` | Signed in | Portions are sold, returned or added |
+| `/server-lookup` | `order:item_collected` | Serving staff, kitchen, admin | A dish is handed over |
+| `/server-lookup` | `order:completed` | Serving staff, kitchen, admin | The whole order is collected |
+
+</details>
+
+[Postman collections](database) for older versions of the API are in the `database` folder.
+
+## Project layout
+
+```
+backend/
+  src/
+    auth/         sign-up, sign-in, roles, email and SMS
+    menus/        menus, dishes, photos and stock
+    orders/       orders, collection codes, expiry
+    payments/     M-Pesa, settlement and wallet
+    collection/   handing over dishes
+    kitchen/      kitchen orders and live stock
+    refund/       refunds and the daily job
+    loyalty/      points
+    analytics/    reports and CSV export
+    db/           Redis connection and migrations
+  test/integration/
+frontend/
+  src/app/        one folder per page
+  src/components/ shared parts
+  src/lib/        API client, cart, session, live updates
+database/         original SQL, seed data
+docs/screenshots/
 ```
 
----
+## What's next
 
-## Engineering & Team Leadership
+- **Live demo.** CafeQ isn't hosted yet, and the lunch rush should run against the real API.
+- **M-Pesa sandbox.** The payment code was rewritten recently. It is tested with a simulated provider and still needs a full run against Safaricom's sandbox.
+- **Automated checks.** Tests run by hand today. They should run on every push.
+- **Sessions.** Sign-ins last 24 hours and can't be ended early from the server.
+- **Kitchen progress.** Ticked-off dishes are remembered only by that browser tab, not shared between screens.
+- **Sign-in limits.** The limit counts by IP address, which is too strict for a campus that shares one.
 
-* **Khillon Makwana** — *Full-Stack Engineer*
-  * Spearheaded end-to-end system architecture, sprint delivery, code review standards, and data protection compliance (KDPA 2019) across all three project increments.
-  * Architected and implemented the **Automated Uncollected Order Refund Engine**, utilizing NestJS scheduled cron workers, PostgreSQL partial indexes, Safaricom Daraja B2C automated disbursements, and wallet fallbacks.
-  * Engineered the **Real-Time Kitchen Display System (KDS)** and **Tablet Food Server Station**, implementing Socket.IO WebSocket pipelines (< 3s latency) and touch-optimized keypad interfaces.
-  * Designed high-concurrency inventory reservation workflows using **atomic Redis Lua scripts**, preventing overselling during dining rushes and managing compensatory transaction rollbacks.
-  * Led the comprehensive frontend redesign across all five user roles (Student, Kitchen, Server, Cashier, Admin) using Next.js 16 (App Router), React 19, and Tailwind CSS v4, incorporating session persistence and responsive layouts.
-  * Authored unit test suites for collection, kitchen, refund, and payment services, ensuring 100% test pass rate across 95 Jest tests.
+## Team
 
-* **Nehemiah Wanjala** — *Full-Stack Engineer*
-  * Scaffolded initial monorepo architecture and designed base PostgreSQL relational schemas with foreign key constraints, migration scripts, and test seeding utilities.
-  * Implemented the authentication and identity subsystem, featuring stateless JWT tokens, granular role-based access control (RBAC), password reset flows, and staff provisioning with SMS/email OTP verification.
-  * Built the core order placement pipeline, server-side pricing verification, and the 6-character cryptographic pickup reference generation service.
-  * Integrated initial Safaricom Daraja M-Pesa STK Push payment flows, transaction callback handlers, in-app digital wallet top-ups, and the dual-panel walk-in cashier POS module.
-  * Engineered the Admin Analytics dashboard leveraging raw SQL aggregation queries, category sales breakdowns (Meals, Beverages, Snacks), and dynamic Academic Calendar event correlation.
-  * Authored unit test suites, service mocks, and Postman API collections covering authentication, orders, menus, and payment endpoints.
+- **Nehemiah Wanjala** ([@Miah-J](https://github.com/Miah-J)): accounts and roles, menus, live stock, orders, payments and wallet, loyalty and analytics.
+- **Khillon Makwana** ([@khillon-makwana](https://github.com/khillon-makwana)): the first versions of the kitchen screen, collection counter and refund job, and an earlier redesign of the web app.
 
----
+Dish photos are from Pexels and Unsplash: see the [photo credits](frontend/public/photos/CREDITS.md).
+The typeface is Funnel Display, under the [SIL Open Font License](frontend/src/fonts/OFL.txt).
 
-## License
+## Licence
 
-This project was developed as an academic and institutional enterprise platform. All rights reserved.
+No open-source licence has been chosen, so all rights are reserved.
