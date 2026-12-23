@@ -59,9 +59,11 @@ describe('OrdersService', () => {
     managerMock = {
       create: jest.fn((_entity: unknown, fields: object) => fields),
       save: jest.fn(),
+      query: jest.fn().mockResolvedValue([{ held: 0 }]),
     };
 
     dataSourceMock = {
+      query: jest.fn().mockResolvedValue([{ held: 0 }]),
       transaction: jest.fn((work: (manager: unknown) => unknown) =>
         work(managerMock),
       ),
@@ -146,7 +148,7 @@ describe('OrdersService', () => {
         service.createOrder('user-123', {
           items: [
             { dishId: 'dish-1', quantity: 2 },
-            { dishId: 'dish-2', quantity: 10 },
+            { dishId: 'dish-2', quantity: 8 },
           ],
         }),
       ).rejects.toThrow(BadRequestException);
