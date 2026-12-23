@@ -193,6 +193,35 @@ describe('settling payments', () => {
     });
   });
 
+  it('reports a split payment as pending until M-Pesa has paid', async () => {
+    const s = await h.student({ balance: 100 });
+    const dish = await h.dish({ price: 250, portions: 5 });
+    const order = await h.order(s.token, dish.id);
+    await h
+      .post(
+        '/payments/pay',
+        { orderId: order.id, method: 'MPESA', useWallet: true },
+        s.token,
+      )
+      .expect(201);
+    const status = async () =>
+      (await h.get(`/payments/status/${order.id}`, s.token)).body as object;
+    expect(await status()).toMatchObject({
+      status: 'PENDING',
+      orderStatus: 'PENDING',
+    });
+
+    const [{ id }] = await h.db.query<Array<{ id: string }>>(
+      "SELECT checkout_request_id AS id FROM payments WHERE method = 'MPESA'",
+    );
+    h.provider.set(id, { state: 'PAID' });
+    expect(await status()).toMatchObject({
+      status: 'COMPLETED',
+      orderStatus: 'CONFIRMED',
+      referenceCode: expect.any(String) as string,
+    });
+  });
+
   describe('when the reply to a prompt is lost', () => {
     const payment = async () => {
       const [row] = await h.db.query<PaymentRow[]>('SELECT * FROM payments');

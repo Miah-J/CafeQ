@@ -495,7 +495,7 @@ export default function MenuBrowsing() {
               ? "Your order expired before the payment arrived. The money is in your wallet."
               : "Your order expired before it was paid. Please order again. If you did pay, the money goes to your wallet."
           );
-        } else if (statusData.status === "COMPLETED") {
+        } else if (statusData.status === "COMPLETED" && statusData.orderStatus !== "PENDING") {
           clearInterval(interval);
           setMpesaReceipt(statusData.transactionReference || "N/A");
           setPaymentStatus("SUCCESS");
@@ -525,24 +525,36 @@ export default function MenuBrowsing() {
     setPollIntervalId(interval);
   };
 
-  // A failed payment cancels its order, so trying again places a new one.
+  // A failed payment cancels its order, so trying again places a new one. An
+  // order that was paid after all must never be placed twice.
   const retryPayment = async () => {
     const token = sessionStorage.getItem("token");
     if (!token || !pendingOrderId) return;
-    try {
-      const res = await fetch(`http://localhost:3001/orders/${pendingOrderId}`, {
+    const read = async (path: string) => {
+      const res = await fetch(`http://localhost:3001${path}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const order = await res.json();
-      if (res.ok && order.status === "PENDING") {
-        await processCheckoutPayment(pendingOrderId, Number(order.totalAmount), useWallet);
+      if (!res.ok && res.status !== 404) throw new Error();
+      return res.ok ? res.json() : null;
+    };
+
+    try {
+      const order = await read(`/orders/${pendingOrderId}`);
+      if (!order) throw new Error();
+      if (order.status === "FAILED" || order.status === "EXPIRED") {
+        setPaymentStatus("IDLE");
+        await handleCheckout();
         return;
       }
+      const total = Number(order.totalAmount);
+      if (await read(`/payments/status/${pendingOrderId}`)) {
+        pollPayment(pendingOrderId, total);
+      } else {
+        await processCheckoutPayment(pendingOrderId, total, useWallet);
+      }
     } catch {
-      // Falls through to a new order, which reports any connection problem
+      setPaymentError("We could not check your order. Please try again in a moment.");
     }
-    setPaymentStatus("IDLE");
-    await handleCheckout();
   };
 
   const processCheckoutPayment = async (orderId: string, totalAmount: number, useWalletEnabled: boolean) => {

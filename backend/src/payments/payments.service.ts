@@ -311,10 +311,14 @@ export class PaymentsService {
     orderId: string,
     user: PublicUser,
   ): Promise<PaymentStatus> {
-    const payment = await this.paymentRepository.findOne({
-      where: { orderId, kind: 'ORDER' },
-      order: { createdAt: 'DESC' },
+    // The wallet part of a split payment is complete before M-Pesa has paid,
+    // so the M-Pesa part decides.
+    const payments = await this.paymentRepository.findBy({
+      orderId,
+      kind: 'ORDER',
     });
+    const payment =
+      payments.find(({ method }) => method === 'MPESA') ?? payments[0];
     if (!payment || !(await this.canReadPaymentsOf(orderId, user))) {
       throw new NotFoundException(
         `No payment logs found for order ID: ${orderId}`,
