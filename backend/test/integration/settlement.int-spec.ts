@@ -222,6 +222,80 @@ describe('settling payments', () => {
     });
   });
 
+  describe('a receipt that arrives after the payment is settled', () => {
+    const path = () => `/payments/mpesa/callback/${h.provider.callbackKey}`;
+    const settled = async () => {
+      await topUp(100).expect(201);
+      const { checkout_request_id: id } = await latest();
+      h.provider.set(id, { state: 'PAID' });
+      await settlement.confirmPending();
+      expect(await latest()).toMatchObject({
+        status: 'COMPLETED',
+        receipt_number: null,
+      });
+      return id;
+    };
+    /** Everything a callback could change. */
+    const everything = async () => ({
+      payments: await h.db.query<object[]>('SELECT * FROM payments'),
+      wallets: await h.db.query<object[]>('SELECT * FROM wallets'),
+      entries: await h.db.query<object[]>('SELECT * FROM wallet_entries'),
+    });
+
+    it('is saved, and nothing else changes', async () => {
+      const id = await settled();
+      const before = await everything();
+      await h.post(path(), successBody(id)).expect(200);
+      expect(await everything()).toEqual({
+        ...before,
+        payments: [{ ...before.payments[0], receipt_number: 'SLK4H7R2QX' }],
+      });
+    });
+
+    it('never replaces the receipt that is there', async () => {
+      const id = await settled();
+      await h.post(path(), successBody(id)).expect(200);
+      await h.post(path(), successBody(id, 'AAAAAAAAAA')).expect(200);
+      expect((await latest()).receipt_number).toBe('SLK4H7R2QX');
+    });
+
+    it('is ignored without the secret address of that payment', async () => {
+      await topUp(50).expect(201);
+      const otherKey = h.provider.callbackKey;
+      const id = await settled();
+      const before = await everything();
+      const { id: paymentId } = await latest();
+      for (const key of [
+        '',
+        `/${otherKey}`,
+        `/${paymentId}`,
+        `/${paymentId}.${'0'.repeat(64)}`,
+      ]) {
+        await h
+          .post(`/payments/mpesa/callback${key}`, successBody(id))
+          .expect(200);
+      }
+      expect(await everything()).toEqual(before);
+    });
+
+    it('is ignored when it is not a receipt number', async () => {
+      const id = await settled();
+      await h.post(path(), successBody(id, '<b>paid</b>')).expect(200);
+      expect((await latest()).receipt_number).toBeNull();
+    });
+
+    it('is not kept for a payment that failed', async () => {
+      await topUp(100).expect(201);
+      const { checkout_request_id: id } = await latest();
+      h.provider.set(id, { state: 'FAILED', reason: 'Cancelled' });
+      await settlement.confirmPending();
+      const before = await everything();
+      h.provider.set(id, { state: 'PAID' });
+      await h.post(path(), successBody(id)).expect(200);
+      expect(await everything()).toEqual(before);
+    });
+  });
+
   describe('when the reply to a prompt is lost', () => {
     const payment = async () => {
       const [row] = await h.db.query<PaymentRow[]>('SELECT * FROM payments');
