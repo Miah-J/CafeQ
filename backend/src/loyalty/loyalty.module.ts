@@ -6,9 +6,7 @@ import { LoyaltyService } from './loyalty.service';
 import { LoyaltyController } from './loyalty.controller';
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([LoyaltyAccount, LoyaltyTransaction]),
-  ],
+  imports: [TypeOrmModule.forFeature([LoyaltyAccount, LoyaltyTransaction])],
   controllers: [LoyaltyController],
   providers: [LoyaltyService],
   exports: [LoyaltyService, TypeOrmModule],

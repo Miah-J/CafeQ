@@ -9,11 +9,11 @@ import { KitchenGateway } from './kitchen.gateway';
 
 describe('KitchenService', () => {
   let service: KitchenService;
-  let menuRepoMock: any;
-  let dishRepoMock: any;
-  let orderItemRepoMock: any;
-  let kitchenGatewayMock: any;
-  let stockMock: any;
+  let menuRepoMock: Record<string, jest.Mock>;
+  let dishRepoMock: Record<string, jest.Mock>;
+  let orderItemRepoMock: Record<string, jest.Mock>;
+  let kitchenGatewayMock: Record<string, jest.Mock>;
+  let stockMock: Record<string, jest.Mock>;
 
   beforeEach(async () => {
     menuRepoMock = {

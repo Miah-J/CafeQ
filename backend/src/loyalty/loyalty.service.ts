@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, EntityManager, Between } from 'typeorm';
 import { LoyaltyAccount } from './entities/loyalty-account.entity';
@@ -13,7 +13,10 @@ export class LoyaltyService {
     private readonly loyaltyTransactionRepository: Repository<LoyaltyTransaction>,
   ) {}
 
-  async getOrCreateAccount(studentId: string, entityManager?: EntityManager): Promise<LoyaltyAccount> {
+  async getOrCreateAccount(
+    studentId: string,
+    entityManager?: EntityManager,
+  ): Promise<LoyaltyAccount> {
     if (entityManager) {
       // Locked, so two orders cannot spend the same points.
       await entityManager.query(
@@ -40,20 +43,17 @@ export class LoyaltyService {
 
   async getLoyaltyStatus(studentId: string) {
     const account = await this.getOrCreateAccount(studentId);
-    
+
     // Tiers mapping
     let tier = 'Bronze';
     let nextTier = 'Silver';
-    let threshold = 200;
-    
+
     if (account.pointsBalance >= 500) {
       tier = 'Gold';
       nextTier = 'N/A';
-      threshold = 500;
     } else if (account.pointsBalance >= 200) {
       tier = 'Silver';
       nextTier = 'Gold';
-      threshold = 500;
     }
 
     let progressToNextTier = 1.0;
@@ -96,8 +96,12 @@ export class LoyaltyService {
       .where("tx.transaction_type = 'REDEEM'")
       .getRawOne<{ total: string | null }>();
 
-    const activeCount = await this.loyaltyAccountRepository.count({ where: { status: 'ACTIVE' } });
-    const frozenCount = await this.loyaltyAccountRepository.count({ where: { status: 'FROZEN' } });
+    const activeCount = await this.loyaltyAccountRepository.count({
+      where: { status: 'ACTIVE' },
+    });
+    const frozenCount = await this.loyaltyAccountRepository.count({
+      where: { status: 'FROZEN' },
+    });
 
     // Eligible accounts have balance >= 50 and status is ACTIVE
     const eligibleAccounts = await this.loyaltyAccountRepository
@@ -126,15 +130,21 @@ export class LoyaltyService {
     const account = await this.getOrCreateAccount(studentId, entityManager);
 
     if (account.status === 'FROZEN') {
-      throw new BadRequestException('Your loyalty account is frozen due to a negative balance.');
+      throw new BadRequestException(
+        'Your loyalty account is frozen due to a negative balance.',
+      );
     }
 
     if (account.pointsBalance < pointsToRedeem) {
-      throw new BadRequestException(`Insufficient loyalty balance. You have ${account.pointsBalance} points.`);
+      throw new BadRequestException(
+        `Insufficient loyalty balance. You have ${account.pointsBalance} points.`,
+      );
     }
 
     if (pointsToRedeem < 50) {
-      throw new BadRequestException('Minimum 50 points balance required to redeem.');
+      throw new BadRequestException(
+        'Minimum 50 points balance required to redeem.',
+      );
     }
 
     // Max 30% of order total per redemption
@@ -146,18 +156,24 @@ export class LoyaltyService {
     }
 
     // Max 3 redemptions per calendar day per account
-    const txRepo = entityManager ? entityManager.getRepository(LoyaltyTransaction) : this.loyaltyTransactionRepository;
-    
+    const txRepo = entityManager
+      ? entityManager.getRepository(LoyaltyTransaction)
+      : this.loyaltyTransactionRepository;
+
     // Nairobi timezone offset is UTC+3
     const now = new Date();
     const nairobiTime = new Date(now.getTime() + 3 * 60 * 60 * 1000);
-    const startOfDay = new Date(Date.UTC(
-      nairobiTime.getUTCFullYear(),
-      nairobiTime.getUTCMonth(),
-      nairobiTime.getUTCDate(),
-      -3, // Nairobi midnight is 21:00 UTC of previous day, so -3 offset aligns UTC day start
-      0, 0, 0
-    ));
+    const startOfDay = new Date(
+      Date.UTC(
+        nairobiTime.getUTCFullYear(),
+        nairobiTime.getUTCMonth(),
+        nairobiTime.getUTCDate(),
+        -3, // Nairobi midnight is 21:00 UTC of previous day, so -3 offset aligns UTC day start
+        0,
+        0,
+        0,
+      ),
+    );
     const endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
 
     const todayRedemptionsCount = await txRepo.count({
@@ -169,7 +185,9 @@ export class LoyaltyService {
     });
 
     if (todayRedemptionsCount >= 3) {
-      throw new BadRequestException('Daily limit exceeded. Maximum 3 redemptions allowed per calendar day.');
+      throw new BadRequestException(
+        'Daily limit exceeded. Maximum 3 redemptions allowed per calendar day.',
+      );
     }
 
     return true;
@@ -184,7 +202,7 @@ export class LoyaltyService {
     if (pointsToRedeem <= 0) return;
 
     const account = await this.getOrCreateAccount(studentId, entityManager);
-    
+
     account.pointsBalance -= pointsToRedeem;
     if (account.pointsBalance < 0) {
       account.status = 'FROZEN';
@@ -208,7 +226,7 @@ export class LoyaltyService {
     if (pointsToRestore <= 0) return;
 
     const account = await this.getOrCreateAccount(studentId, entityManager);
-    
+
     account.pointsBalance += pointsToRestore;
     if (account.pointsBalance >= 0) {
       account.status = 'ACTIVE';
@@ -224,7 +242,7 @@ export class LoyaltyService {
     tx.amount = pointsToRestore;
     tx.transactionType = 'REFUND_RETURN';
     tx.referenceId = orderId;
-    
+
     if (entityManager) {
       await entityManager.save(LoyaltyTransaction, tx);
     } else {
@@ -248,7 +266,7 @@ export class LoyaltyService {
     if (!student) return;
 
     const account = await this.getOrCreateAccount(studentId, entityManager);
-    
+
     account.pointsBalance += pointsToCredit;
     if (account.pointsBalance >= 0) {
       account.status = 'ACTIVE';
@@ -264,7 +282,7 @@ export class LoyaltyService {
     tx.amount = pointsToCredit;
     tx.transactionType = 'EARN';
     tx.referenceId = orderId;
-    
+
     if (entityManager) {
       await entityManager.save(LoyaltyTransaction, tx);
     } else {
