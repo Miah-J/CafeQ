@@ -15,6 +15,9 @@ export type OrderStatus =
   | "EXPIRED"
   | "FAILED";
 
+/** An order in one of these has been paid for and not refunded. */
+export const PAID: OrderStatus[] = ["CONFIRMED", "PARTIALLY_COLLECTED", "COLLECTED"];
+
 export const STATUS_TEXT: Record<OrderStatus, string> = {
   PENDING: "Not paid",
   CONFIRMED: "Paid",

@@ -12,7 +12,7 @@ import { api, ApiError, useLoad } from "@/lib/api";
 import { cart, setQuantity, totalOf, type Cart, type CartItem } from "@/lib/cart";
 import { soldOut, type Menu } from "@/lib/menu";
 import { money } from "@/lib/money";
-import type { Loyalty, Order } from "@/lib/payments";
+import { PAID, type Loyalty, type Order } from "@/lib/payments";
 import { useUser } from "@/lib/session";
 import styles from "./order.module.css";
 
@@ -29,18 +29,19 @@ function pointsProblem(points: number, total: number, loyalty: Loyalty): string 
   return points > most ? `You can use up to ${most} points on this order.` : "";
 }
 
-/** Finds the unpaid order made from this cart, or makes one. */
-async function orderFor({ items, orderId }: Cart, pointsToRedeem: number): Promise<string> {
+/** Finds the order already made from this cart, or makes one. */
+async function orderFor({ items, orderId }: Cart, pointsToRedeem: number): Promise<Order> {
   if (orderId) {
     const old = await api<Order>(`/orders/${orderId}`);
-    if (old.status === "PENDING") return orderId;
+    // Its payment may have come through since. It must not be bought twice.
+    if (old.status === "PENDING" || PAID.includes(old.status)) return old;
   }
   const order = await api<Order>("/orders", "POST", {
     items: items.map(({ id, quantity }) => ({ dishId: id, quantity })),
     pointsToRedeem,
   });
   cart.set({ ...cart.get(), orderId: order.id });
-  return order.id;
+  return order;
 }
 
 export default function OrderScreen() {
@@ -107,7 +108,11 @@ export default function OrderScreen() {
 
   const pay = () =>
     run(async () => {
-      const id = await orderFor(current, discount);
+      const { id, status } = await orderFor(current, discount);
+      if (PAID.includes(status)) {
+        router.push(`/ticket?order=${id}`);
+        return;
+      }
       try {
         await api("/payments/pay", "POST", {
           orderId: id,

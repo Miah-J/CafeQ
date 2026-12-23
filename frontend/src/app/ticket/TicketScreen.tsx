@@ -12,6 +12,7 @@ import { cart, emptyCart } from "@/lib/cart";
 import type { Menu } from "@/lib/menu";
 import { dateTime, money } from "@/lib/money";
 import {
+  PAID,
   PATIENCE,
   type Order,
   type OrderStatus,
@@ -20,8 +21,6 @@ import {
 } from "@/lib/payments";
 import { useUser } from "@/lib/session";
 import styles from "./ticket.module.css";
-
-const PAID: OrderStatus[] = ["CONFIRMED", "PARTIALLY_COLLECTED", "COLLECTED"];
 
 /** How often to ask again, by order status. Any other status is final. */
 const EVERY: Partial<Record<OrderStatus, number>> = {
