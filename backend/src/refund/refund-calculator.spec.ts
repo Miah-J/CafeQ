@@ -19,6 +19,27 @@ describe('calculateRefund', () => {
       }),
     ).toEqual({ amount: 70, points: 30 }));
 
+  it.each([
+    // One third: 33.33 shillings and 16.67 points.
+    { refunded: 100, kept: 200, amount: 33, points: 16 },
+    // Two thirds: 66.67 shillings and 33.33 points.
+    { refunded: 200, kept: 100, amount: 66, points: 33 },
+  ])(
+    'rounds down when $refunded of 300 is refunded',
+    ({ refunded, kept, amount, points }) =>
+      expect(
+        calculateRefund({
+          paid: 100,
+          pointsRedeemed: 50,
+          alreadyRefunded: 0,
+          items: [
+            { listValue: refunded, refund: true },
+            { listValue: kept, refund: false },
+          ],
+        }),
+      ).toEqual({ amount, points }),
+  );
+
   it('pays nothing for an unpaid order', () =>
     expect(
       calculateRefund({
