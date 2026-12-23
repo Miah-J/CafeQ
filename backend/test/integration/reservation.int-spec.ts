@@ -1,4 +1,5 @@
 import { ReservationExpiryService } from '../../src/orders/reservation-expiry.service';
+import { MenusService } from '../../src/menus/menus.service';
 import { SettlementService } from '../../src/payments/settlement.service';
 import { Account, Harness, startHarness } from './harness';
 
@@ -224,5 +225,78 @@ describe('portion reservations', () => {
       )
       .expect(400);
     expect(await remaining(dish.id)).toBe(5);
+  });
+
+  it('does not oversell when Redis comes back with an old count', async () => {
+    const s = await h.student();
+    const dish = await h.dish({ price: 250, portions: 5 });
+    await h.order(s.token, dish.id, 4);
+    await h.redis.set(`dish:availability:${dish.id}`, 5);
+    await h
+      .post('/orders', { items: [{ dishId: dish.id, quantity: 3 }] }, s.token)
+      .expect(400);
+    expect(await remaining(dish.id)).toBe(1);
+  });
+
+  it('keeps reservations made while the quantity is edited', async () => {
+    const dish = await h.dish({ price: 250, portions: 50 });
+    const menus = h.app.get(MenusService);
+    // Held in Redis, not yet saved as an order.
+    await menus.reservePortions(dish.id, 4);
+    await menus.editDish(dish.id, { preparedQuantity: 55 });
+    expect(await remaining(dish.id)).toBe(51);
+    await menus.editDish(dish.id, { addedQuantity: 10 });
+    expect(await remaining(dish.id)).toBe(61);
+  });
+
+  it('puts portions back when the counter is lost before expiry', async () => {
+    const s = await h.student();
+    const dish = await h.dish({ price: 250, portions: 2 });
+    await h.order(s.token, dish.id, 2);
+    await h.redis.flushdb();
+    await expiry.expireStale(minutesFromNow(11));
+    expect(await remaining(dish.id)).toBe(2);
+  });
+
+  describe('a dish staff took off sale', () => {
+    const stopped = async () => {
+      const s = await h.student();
+      const dish = await h.dish({ price: 250, portions: 5 });
+      await h.order(s.token, dish.id, 2);
+      const menus = h.app.get(MenusService);
+      await menus.markDishSoldOut(dish.id);
+      return { s, dish, menus };
+    };
+    const buy = (s: Account, dishId: string) =>
+      h.post('/orders', { items: [{ dishId, quantity: 1 }] }, s.token);
+
+    it('stays off sale when an order expires', async () => {
+      const { s, dish } = await stopped();
+      await expiry.expireStale(minutesFromNow(11));
+      expect((await menu()).dishes[0]).toMatchObject({
+        liveQuantity: 0,
+        isSoldOut: true,
+      });
+      await buy(s, dish.id).expect(400);
+      await h.redis.flushdb();
+      await buy(s, dish.id).expect(400);
+    });
+
+    it('returns with its portions when staff put it back', async () => {
+      const { s, dish, menus } = await stopped();
+      await menus.editDish(dish.id, { isSoldOut: false });
+      expect(await remaining(dish.id)).toBe(3);
+      await buy(s, dish.id).expect(201);
+    });
+
+    it('returns with only the portions that staff add', async () => {
+      const { s, dish, menus } = await stopped();
+      await menus.editDish(dish.id, { addedQuantity: 1 });
+      expect(await remaining(dish.id)).toBe(1);
+      await h.redis.flushdb();
+      expect(await remaining(dish.id)).toBe(1);
+      await buy(s, dish.id).expect(201);
+      await buy(s, dish.id).expect(400);
+    });
   });
 });

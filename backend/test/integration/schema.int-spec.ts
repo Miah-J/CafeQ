@@ -1,6 +1,8 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { DataSource } from 'typeorm';
+import { migrations } from '../../src/db/migrations';
+import { DishSalesStopped1797960000006 } from '../../src/db/migrations/0006-dish-sales-stopped';
 import { createDatabase, migrate } from './harness';
 
 describe('migrations', () => {
@@ -77,5 +79,32 @@ describe('migrations', () => {
       ),
     ).toEqual([{ id: 'ws_CO_1' }]);
     await db.destroy();
+  });
+
+  it('keeps old dishes off sale only where staff had stopped them', async () => {
+    const db = new DataSource({
+      type: 'postgres',
+      url: await createDatabase(),
+      migrations: migrations.slice(0, 5),
+    });
+    await db.initialize();
+    try {
+      await db.runMigrations();
+      await db.query(`
+        WITH menu AS (
+          INSERT INTO menus (publish_date) VALUES ('2026-01-15') RETURNING id)
+        INSERT INTO dishes (menu_id, name, price, prepared_quantity, is_sold_out)
+        SELECT id, name, 100, prepared, sold_out FROM menu, (VALUES
+          ('stopped', 5, true), ('sold', 0, true), ('open', 5, false)
+        ) AS dish (name, prepared, sold_out)`);
+      const runner = db.createQueryRunner();
+      await new DishSalesStopped1797960000006().up(runner);
+      await runner.release();
+      expect(
+        await db.query('SELECT name FROM dishes WHERE sales_stopped'),
+      ).toEqual([{ name: 'stopped' }]);
+    } finally {
+      await db.destroy();
+    }
   });
 });

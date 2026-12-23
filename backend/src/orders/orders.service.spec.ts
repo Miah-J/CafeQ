@@ -33,6 +33,7 @@ describe('OrdersService', () => {
     menusServiceMock = {
       reservePortions: jest.fn(),
       releasePortions: jest.fn(),
+      claimPortions: jest.fn(),
     };
     usersServiceMock = {
       findById: jest.fn(),

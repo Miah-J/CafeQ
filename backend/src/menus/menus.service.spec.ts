@@ -206,28 +206,6 @@ describe('MenusService', () => {
     });
   });
 
-  describe('markDishSoldOut', () => {
-    it('should set dish isSoldOut to true and set Redis portion to 0', async () => {
-      dishRepoMock.findOne.mockResolvedValue({
-        id: 'dish-123',
-        name: 'Pilau',
-        isSoldOut: false,
-        menu: { isActive: true },
-      });
-      dishRepoMock.save.mockResolvedValue({
-        id: 'dish-123',
-        name: 'Pilau',
-        isSoldOut: true,
-      });
-
-      const result = await service.markDishSoldOut('dish-123');
-
-      expect(dishRepoMock.save).toHaveBeenCalled();
-      expect(stockMock.set).toHaveBeenCalledWith('dish-123', 0);
-      expect(result.isSoldOut).toBe(true);
-    });
-  });
-
   describe('getActiveMenu', () => {
     it('should load active menu and fetch live quantities from Redis', async () => {
       const dishes = [
@@ -290,42 +268,6 @@ describe('MenusService', () => {
 
       expect(result.dishes.length).toBe(1);
       expect(result.dishes[0].id).toBe('dish-1');
-    });
-  });
-
-  describe('editDish', () => {
-    const activeDish = (fields: object) =>
-      dishRepoMock.findOne.mockResolvedValue({
-        id: 'dish-1',
-        preparedQuantity: 50,
-        menu: { isActive: true },
-        ...fields,
-      });
-
-    beforeEach(() => {
-      dishRepoMock.save.mockImplementation((dish: any) =>
-        Promise.resolve(dish),
-      );
-    });
-
-    it('adds portions on top of the live count', async () => {
-      activeDish({ isSoldOut: true });
-      stockMock.remaining.mockResolvedValue(0);
-
-      const result = await service.editDish('dish-1', { addedQuantity: 20 });
-
-      expect(result.preparedQuantity).toBe(70);
-      expect(result.isSoldOut).toBe(false);
-      expect(stockMock.add).toHaveBeenCalledWith('dish-1', 20);
-    });
-
-    it('counts held portions when the prepared quantity changes', async () => {
-      activeDish({ isSoldOut: false });
-      stockMock.countCommitted.mockResolvedValue(12);
-
-      await service.editDish('dish-1', { preparedQuantity: 40 });
-
-      expect(stockMock.set).toHaveBeenCalledWith('dish-1', 28);
     });
   });
 

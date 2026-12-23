@@ -4,7 +4,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { Menu } from './entities/menu.entity';
 import { Dish } from './entities/dish.entity';
 import { OrderItem } from '../orders/entities/order-item.entity';
@@ -65,51 +65,47 @@ export class MenusService {
   }
 
   async editDish(dishId: string, dto: UpdateDishDto): Promise<Dish> {
-    const dish = await this.dishRepository.findOne({
-      where: { id: dishId },
-      relations: { menu: true },
-    });
-    if (!dish) {
-      throw new NotFoundException(`Dish with ID ${dishId} not found`);
+    const { addedQuantity, preparedQuantity, isSoldOut, ...fields } = dto;
+
+    // Locked, so no order is saved between reading the numbers and changing them.
+    const { change, menuIsActive } =
+      await this.dishRepository.manager.transaction(async (manager) => {
+        const dish = await manager.findOne(Dish, {
+          where: { id: dishId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!dish) {
+          throw new NotFoundException(`Dish with ID ${dishId} not found`);
+        }
+        const before = dish.preparedQuantity;
+        const committed = await this.stock.countCommitted(dishId, manager);
+
+        if (addedQuantity !== undefined) {
+          // What was left when staff took the dish off sale is written off.
+          dish.preparedQuantity =
+            (dish.salesStopped ? committed : before) + addedQuantity;
+          dish.salesStopped = false;
+        } else if (preparedQuantity !== undefined) {
+          dish.preparedQuantity = preparedQuantity;
+        }
+        if (isSoldOut !== undefined) dish.salesStopped = isSoldOut;
+
+        Object.assign(dish, fields);
+        applyStock(dish, dish.preparedQuantity - committed);
+        await manager.save(dish);
+        const menu = await manager.findOneByOrFail(Menu, { id: dish.menuId });
+        return {
+          change: dish.preparedQuantity - before,
+          menuIsActive: menu.isActive,
+        };
+      });
+
+    if (menuIsActive) {
+      // Changed, not set: an order may hold portions that are not saved yet.
+      await this.stock.add(dishId, change);
+      void this.kitchenService.triggerDishUpdate(dishId);
     }
-
-    // 1. Work out how many portions are left after this change
-    let remaining: number;
-    if (dto.addedQuantity !== undefined) {
-      remaining = Math.max(
-        0,
-        (await this.stock.remaining(dish)) + dto.addedQuantity,
-      );
-      dish.preparedQuantity += dto.addedQuantity;
-    } else {
-      const prepared = dto.preparedQuantity ?? dish.preparedQuantity;
-      remaining = Math.max(
-        0,
-        prepared - (await this.stock.countCommitted(dish.id)),
-      );
-    }
-
-    // 2. Adjust isSoldOut, soldOutAt and lowStockAt based on either explicit flag or portion adjustment
-    applyStock(dish, dto.isSoldOut ? 0 : remaining);
-    if (dto.isSoldOut === false) dish.isSoldOut = false;
-
-    // 3. Assign other fields (destructuring addedQuantity so it is not copied to the entity) and save
-    const { addedQuantity, ...otherDto } = dto;
-    Object.assign(dish, otherDto);
-    const savedDish = await this.dishRepository.save(dish);
-
-    if (dish.menu.isActive) {
-      if (dto.addedQuantity !== undefined && !dish.isSoldOut) {
-        // Added, not set: an order may have come in since it was read.
-        await this.stock.add(dish.id, dto.addedQuantity);
-      } else {
-        await this.stock.set(dish.id, dish.isSoldOut ? 0 : remaining);
-      }
-
-      void this.kitchenService.triggerDishUpdate(dish.id);
-    }
-
-    return savedDish;
+    return this.dishRepository.findOneByOrFail({ id: dishId });
   }
 
   async deleteDish(dishId: string): Promise<{ message: string }> {
@@ -188,24 +184,7 @@ export class MenusService {
   }
 
   async markDishSoldOut(dishId: string): Promise<Dish> {
-    const dish = await this.dishRepository.findOne({
-      where: { id: dishId },
-      relations: { menu: true },
-    });
-    if (!dish) {
-      throw new NotFoundException(`Dish with ID ${dishId} not found`);
-    }
-
-    dish.isSoldOut = true;
-    dish.soldOutAt = new Date();
-    const savedDish = await this.dishRepository.save(dish);
-
-    if (dish.menu.isActive) {
-      await this.stock.set(dish.id, 0);
-      void this.kitchenService.triggerDishUpdate(dish.id);
-    }
-
-    return savedDish;
+    return this.editDish(dishId, { isSoldOut: true });
   }
 
   async getActiveMenu(dietaryTags?: string[]): Promise<any> {
@@ -252,8 +231,18 @@ export class MenusService {
     void this.kitchenService.triggerDishUpdate(dishId);
   }
 
-  countCommitted(dishId: string): Promise<number> {
-    return this.stock.countCommitted(dishId);
+  /** The last check before an order is saved. */
+  claimPortions(
+    manager: EntityManager,
+    items: Array<{ dishId: string; quantity: number }>,
+  ): Promise<void> {
+    return this.stock.claim(manager, items);
+  }
+
+  /** Drops a counter that turned out to be wrong, so it is counted again. */
+  async recountPortions(dishId: string): Promise<void> {
+    await this.stock.forget(dishId);
+    void this.kitchenService.triggerDishUpdate(dishId);
   }
 
   async getAllMenus(): Promise<Menu[]> {
