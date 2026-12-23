@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import Sheet from "@/components/Sheet";
+import SignOutButton from "@/components/SignOutButton";
 import { useLoad } from "@/lib/api";
 import { dateTime, money } from "@/lib/money";
 import type { Loyalty, PaymentRecord } from "@/lib/payments";
-import { signOut, type User } from "@/lib/session";
+import type { User } from "@/lib/session";
 import TopUp from "./TopUp";
 
 interface PointsRecord {
@@ -38,7 +38,6 @@ const STATUS_TEXT: Record<string, string> = {
 };
 
 export default function AccountSheet({ user, onClose }: { user: User; onClose: () => void }) {
-  const router = useRouter();
   const wallet = useLoad<{ balance: number | string }>("/payments/wallet/balance");
   const loyalty = useLoad<Loyalty>("/loyalty/status");
   const points = useLoad<PointsRecord[]>("/loyalty/history");
@@ -149,16 +148,7 @@ export default function AccountSheet({ user, onClose }: { user: User; onClose: (
       </section>
 
       <div className="px-3">
-        <button
-          type="button"
-          className="go quiet wide"
-          onClick={() => {
-            signOut();
-            router.push("/login");
-          }}
-        >
-          Sign out
-        </button>
+        <SignOutButton className="go quiet wide" />
       </div>
     </Sheet>
   );

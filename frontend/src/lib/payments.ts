@@ -15,6 +15,17 @@ export type OrderStatus =
   | "EXPIRED"
   | "FAILED";
 
+export const STATUS_TEXT: Record<OrderStatus, string> = {
+  PENDING: "Not paid",
+  CONFIRMED: "Paid",
+  PARTIALLY_COLLECTED: "Partly collected",
+  COLLECTED: "Collected",
+  PARTIALLY_REFUNDED: "Partly refunded",
+  REFUNDED: "Refunded",
+  EXPIRED: "Expired",
+  FAILED: "Payment failed",
+};
+
 export interface Order {
   id: string;
   status: OrderStatus;

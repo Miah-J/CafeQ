@@ -32,6 +32,8 @@ export interface DishPhotoProps {
   /** The width it is shown at, for the image optimiser. */
   sizes: string;
   eager?: boolean;
+  /** Leaves an empty plate without initials, for when the edge cuts it off. */
+  cropped?: boolean;
   className?: string;
 }
 
@@ -39,7 +41,7 @@ export interface DishPhotoProps {
  * A dish seen from above. The photo is decoration: the name is always written
  * beside it. A dish without a photo gets an empty plate with its initials.
  */
-export default function DishPhoto({ name, imageUrl, sizes, eager, className }: DishPhotoProps) {
+export default function DishPhoto({ name, imageUrl, sizes, eager, cropped, className }: DishPhotoProps) {
   const stock = stockPhoto(name);
   const frame = `${styles.frame} ${className ?? ""}`;
 
@@ -67,7 +69,7 @@ export default function DishPhoto({ name, imageUrl, sizes, eager, className }: D
   }
   return (
     <span className={`${frame} ${styles.plate}`} aria-hidden="true">
-      <span className={styles.well}>{initials(name)}</span>
+      <span className={styles.well}>{!cropped && initials(name)}</span>
     </span>
   );
 }

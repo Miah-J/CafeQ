@@ -37,7 +37,7 @@ export default function FilterSheet({
             <button
               key={sort}
               type="button"
-              className="chip bg-white"
+              className="chip"
               aria-pressed={filter.sort === sort}
               onClick={() => onChange({ ...filter, sort })}
             >

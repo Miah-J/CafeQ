@@ -287,11 +287,15 @@
     font-weight: 600;
     text-decoration: none;
   }
+  .box .chip {
+    background: #fff;
+  }
   .chip:hover {
     background: var(--sky);
   }
   .chip[aria-pressed="true"],
-  .chip[aria-current="page"] {
+  .chip[aria-current="page"],
+  .box .chip[aria-pressed="true"] {
     background: var(--navy);
     color: #fff;
   }

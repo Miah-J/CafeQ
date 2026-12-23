@@ -159,7 +159,9 @@ function Ticket({ id }: { id: string }) {
     return <Loading label="Opening your ticket" />;
   }
 
-  const order = { ...loaded.data, status };
+  // The API returns items in no fixed order, and rows must not jump about.
+  const items = [...loaded.data.items].sort((a, b) => a.id.localeCompare(b.id));
+  const order = { ...loaded.data, status, items };
   const dishOf = (dishId: string) =>
     menu.data?.dishes.find((dish) => dish.id === dishId) ??
     chosen.find((item) => item.id === dishId);
@@ -185,6 +187,7 @@ function Ticket({ id }: { id: string }) {
               imageUrl={main && dishOf(main.dishId)?.imageUrl}
               sizes="460px"
               eager
+              cropped
             />
           </div>
 
