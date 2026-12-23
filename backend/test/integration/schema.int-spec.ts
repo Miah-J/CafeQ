@@ -28,6 +28,18 @@ describe('migrations', () => {
     expect(await migrate(url)).toEqual([]);
   });
 
+  it('index order items by dish, which every new order looks up', async () => {
+    const url = await createDatabase();
+    await migrate(url);
+    const db = await new DataSource({ type: 'postgres', url }).initialize();
+    const indexes = await db.query<object[]>(
+      `SELECT 1 FROM pg_indexes
+       WHERE tablename = 'order_items' AND indexdef LIKE '%(dish_id%'`,
+    );
+    await db.destroy();
+    expect(indexes).toHaveLength(1);
+  });
+
   it('adopt a database that was created from schema.sql', async () => {
     const url = await createDatabase();
     const db = await new DataSource({ type: 'postgres', url }).initialize();
