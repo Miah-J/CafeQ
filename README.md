@@ -9,6 +9,7 @@ built so that a plate can't be sold twice and a payment can't be counted twice.
 
 [Screens](#screens) · [How it works](#how-an-order-works) · [Hard problems](#the-hard-problems) · [Architecture](#architecture) · [Tests](#tests) · [Run it](#run-it-locally) · [API](#api-reference)
 
+[![CI](https://github.com/Miah-J/CafeQ/actions/workflows/ci.yml/badge.svg)](https://github.com/Miah-J/CafeQ/actions/workflows/ci.yml)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![NestJS](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
@@ -231,7 +232,7 @@ Code: [`analytics.service.ts`](backend/src/analytics/analytics.service.ts)
 | Access | JWT sign-in with five roles. Another student's order returns 404, the same as one that doesn't exist |
 | Passwords | Hashed with bcrypt and never returned by the API |
 | Verification codes | Created with a secure random generator, valid for 10 minutes, locked after 5 wrong guesses |
-| Rate limits | 10 requests a minute per IP address on each sign-in and account route |
+| Rate limits | 10 requests a minute per IP address on each public sign-in, sign-up and password route |
 | Personal data | Names and phone numbers are encrypted in PostgreSQL with `pgcrypto` |
 | Audit log | Database triggers record changes to users and payments, without names, phone numbers or password hashes |
 | Uploads | JPEG, PNG and WebP up to 5 MB, identified by their content instead of their name |
@@ -346,7 +347,8 @@ erDiagram
 ## Tests
 
 **227 tests: 124 unit and 103 integration.** Integration tests start real PostgreSQL and Redis
-containers, build the schema with the same migrations, and call the real API.
+containers, build the schema with the same migrations, and call the real API. GitHub runs both sets on every
+pull request and every push to `main`.
 
 | Integration suite | Tests | Examples of what it proves |
 |---|---:|---|
@@ -615,7 +617,10 @@ docs/screenshots/
 
 - **Live demo.** CafeQ isn't hosted yet, and the lunch rush should run against the real API.
 - **M-Pesa sandbox.** The payment code was rewritten recently. It is tested with a simulated provider and still needs a full run against Safaricom's sandbox.
-- **Automated checks.** Tests run by hand today. They should run on every push.
+- **Measurements.** There is no load test or user trial yet, so this page gives no speed or usage figures.
+- **Unpaid orders.** Nothing limits how many portions one student can hold in unpaid orders.
+- **More than one server.** Live updates and rate limits are kept in memory, so the API has to run as a single copy.
+- **Web app tests.** The web app is linted and built on every push, but has no tests of its own.
 - **Sessions.** Sign-ins last 24 hours and can't be ended early from the server.
 - **Kitchen progress.** Ticked-off dishes are remembered only by that browser tab, not shared between screens.
 - **Sign-in limits.** The limit counts by IP address, which is too strict for a campus that shares one.
