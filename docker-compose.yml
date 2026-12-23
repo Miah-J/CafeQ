@@ -1,0 +1,136 @@
+# Runs all of CafeQ on this computer:
+#   docker compose up --wait
+#
+# Web app  http://localhost:3000
+# Inbox    http://localhost:8025
+#
+# Run it again after pulling changes. Data stays, and a new day gets a new menu.
+# To pause and carry on: docker compose stop, docker compose start
+# To delete all data and start again: docker compose down -v
+#
+# If Docker says a port is not available or already allocated, choose another
+# in a file named .env next to this one, then run the command again:
+#   3000  CAFEQ_WEB_PORT=3100
+#   3001  CAFEQ_API_PORT=3101
+#   8025  CAFEQ_MAIL_PORT=8125
+#
+# For a public copy behind HTTPS, set CAFEQ_WEB_URL and CAFEQ_API_URL.
+
+# The api service builds this image, and secrets and setup use it too.
+x-api-image: &api-image ${COMPOSE_PROJECT_NAME}-api
+
+services:
+  # Makes random secrets on the first run and keeps them in a volume.
+  secrets:
+    image: *api-image
+    command: node /app/scripts/create-secrets.js /secrets
+    network_mode: none
+    volumes:
+      - secrets:/secrets
+
+  db:
+    image: postgres:16.16-alpine3.25
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cafeq
+      POSTGRES_PASSWORD_FILE: /secrets/postgres_password
+    volumes:
+      - db:/var/lib/postgresql/data
+      - secrets:/secrets:ro
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+    healthcheck:
+      # Over TCP, which PostgreSQL opens only after its first-run setup.
+      test: pg_isready -h 127.0.0.1 -U postgres -d cafeq
+      interval: 30s
+      start_period: 60s
+      start_interval: 1s
+
+  redis:
+    image: redis:7.4.12-alpine3.22
+    restart: unless-stopped
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: redis-cli ping | grep -q PONG
+      interval: 30s
+      start_period: 30s
+      start_interval: 1s
+
+  # Catches every email and text the app sends. Nothing leaves this computer.
+  mail:
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:${CAFEQ_MAIL_PORT:-8025}:8025
+
+  # Creates the tables and sample data, then stops.
+  setup:
+    image: *api-image
+    command: node --env-file=/secrets/api.env /app/scripts/setup-database.js
+    volumes:
+      - secrets:/secrets:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    image: *api-image
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    pull_policy: build
+    init: true
+    restart: unless-stopped
+    command: node --env-file=/secrets/api.env dist/main
+    environment:
+      REDIS_URL: redis://redis:6379
+      SMTP_URL: smtp://mail:1025
+      WEB_ORIGIN: ${CAFEQ_WEB_URL:-http://localhost:${CAFEQ_WEB_PORT:-3000}}
+      PUBLIC_API_URL: &api-url ${CAFEQ_API_URL:-http://localhost:${CAFEQ_API_PORT:-3001}}
+      MPESA_MODE: simulate
+      SMS_MODE: simulate
+    ports:
+      - 127.0.0.1:${CAFEQ_API_PORT:-3001}:3001
+    volumes:
+      - secrets:/secrets:ro
+      - uploads:/app/backend/uploads
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      mail:
+        condition: service_healthy
+    healthcheck:
+      test: wget -qO /dev/null http://127.0.0.1:3001/
+      interval: 30s
+      start_period: 60s
+      start_interval: 1s
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: *api-url
+    # Checks for a new API address on every start. Without one it takes seconds.
+    pull_policy: build
+    init: true
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:${CAFEQ_WEB_PORT:-3000}:3000
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: wget -qO /dev/null http://127.0.0.1:3000/
+      interval: 30s
+      start_period: 60s
+      start_interval: 1s
+
+volumes:
+  secrets:
+  db:
+  redis:
+  uploads:

@@ -1,0 +1,13 @@
+# Only what the image needs. Settings, uploads and packages stay out.
+*
+!backend
+!database/seed.sql
+!scripts
+**/.env*
+**/node_modules
+**/dist
+**/coverage
+**/*.log
+**/*.tsbuildinfo
+backend/uploads
+backend/test
