@@ -127,7 +127,11 @@ export class SettlementService {
               -- Its callback can still arrive, so it is not given up early.
               THEN created_at < NOW() - INTERVAL '1 day'
             ELSE created_at > NOW() - INTERVAL '3 minutes'
-              OR updated_at < NOW() - INTERVAL '1 minute'
+              OR updated_at < NOW() - CASE
+                WHEN created_at < NOW() - INTERVAL '1 day'
+                  THEN INTERVAL '1 hour'
+                ELSE INTERVAL '1 minute'
+              END
           END
         ORDER BY created_at DESC
         LIMIT 100`);
@@ -159,7 +163,7 @@ export class SettlementService {
     }
     await this.confirm(payment.id);
     if (payment.old) {
-      // Old payments wait a minute between checks.
+      // Old payments wait a minute between checks, and after a day an hour.
       await this.dataSource.query(
         `UPDATE payments SET updated_at = NOW()
          WHERE id = $1 AND status = 'PENDING'`,

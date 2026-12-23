@@ -118,6 +118,33 @@ describe('settling payments', () => {
     expect((await latest()).status).toBe('COMPLETED');
   });
 
+  it('asks less often about a payment that stays unclear for days', async () => {
+    await topUp(100).expect(201);
+    const { checkout_request_id: id } = await latest();
+    const query = jest.spyOn(h.provider, 'query');
+    const timesAsked = async (age: string, sinceLastCheck: string) => {
+      await h.db.query(
+        `UPDATE payments SET created_at = NOW() - $1::interval,
+                             updated_at = NOW() - $2::interval`,
+        [age, sinceLastCheck],
+      );
+      query.mockClear();
+      await settlement.confirmPending();
+      return query.mock.calls.length;
+    };
+    try {
+      expect(await timesAsked('1 hour', '2 minutes')).toBe(1);
+      expect(await timesAsked('2 days', '2 minutes')).toBe(0);
+      expect(await timesAsked('2 days', '61 minutes')).toBe(1);
+    } finally {
+      query.mockRestore();
+    }
+    // It is never given up: the money may still turn out to be paid.
+    h.provider.set(id, { state: 'PAID' });
+    await h.post('/payments/mpesa/callback', successBody(id)).expect(200);
+    expect(await balance()).toBe(100);
+  });
+
   it('records why a payment failed', async () => {
     await topUp(100).expect(201);
     const payment = await latest();
