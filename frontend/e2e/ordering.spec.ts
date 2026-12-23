@@ -149,3 +149,14 @@ test("a student is told that a dish sold out before they press Pay", async ({
   await expect(line(page, dish)).toContainText("Sold out");
   await expect(page.getByRole("button", { name: "Pay KES 200" })).toBeDisabled();
 });
+
+test("a new student can open Account before ordering anything", async ({ cafeteria, open }) => {
+  const page = await open(await cafeteria.student(), "/menu");
+
+  // Opening it asks twice at once for a points account that isn't there yet.
+  await page.getByRole("button", { name: "Account" }).click();
+
+  const account = page.getByRole("dialog", { name: "Account" });
+  await expect(account.getByText("Bronze level")).toBeVisible();
+  await expect(account.getByRole("alert")).toHaveCount(0);
+});
