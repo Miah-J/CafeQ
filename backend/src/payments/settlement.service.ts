@@ -123,7 +123,8 @@ export class SettlementService {
         WHERE status = 'PENDING' AND method = 'MPESA'
           AND CASE
             WHEN checkout_request_id IS NULL
-              THEN created_at < NOW() - INTERVAL '2 minutes'
+              -- Its callback can still arrive, so it is not given up early.
+              THEN created_at < NOW() - INTERVAL '1 day'
             ELSE created_at > NOW() - INTERVAL '3 minutes'
               OR updated_at < NOW() - INTERVAL '1 minute'
           END

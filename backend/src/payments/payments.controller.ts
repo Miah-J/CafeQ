@@ -121,13 +121,16 @@ export class PaymentsController {
     return this.paymentsService.getPaymentStatusByPaymentId(paymentId, user);
   }
 
-  @Post('mpesa/callback')
+  @Post(['mpesa/callback', 'mpesa/callback/:key'])
   @HttpCode(HttpStatus.OK)
   @UsePipes(
     new ValidationPipe({ whitelist: false, forbidNonWhitelisted: false }),
   )
-  async mpesaCallback(@Body() payload: MpesaCallbackPayload) {
-    await this.paymentsService.handleCallback(payload);
+  async mpesaCallback(
+    @Body() payload: MpesaCallbackPayload,
+    @Param('key') key?: string,
+  ) {
+    await this.paymentsService.handleCallback(payload, key);
     return { ResultCode: 0, ResultDesc: 'Success' };
   }
 }

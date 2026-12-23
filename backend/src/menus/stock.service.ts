@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { RedisService } from '../db/redis.service';
 import { Dish } from './entities/dish.entity';
 
@@ -32,9 +32,20 @@ const ADD = `
 
 const keyOf = (dishId: string) => `dish:availability:${dishId}`;
 
+/** The orders in the database leave too few portions of these dishes. */
+export class InsufficientPortionsError extends BadRequestException {
+  constructor(
+    readonly dishIds: string[],
+    name = 'Selected dish',
+  ) {
+    super(`Insufficient portions left for dish: ${name}`);
+  }
+}
+
 /**
  * Counts the portions left of each dish on the active menu. Redis holds the
- * live number, and the orders in PostgreSQL are what it is rebuilt from.
+ * live number and turns most buyers away quickly. It can be wrong after a
+ * crash, so the orders in PostgreSQL have the last word: see claim().
  */
 @Injectable()
 export class StockService {
@@ -44,8 +55,8 @@ export class StockService {
   ) {}
 
   /** Portions held by paid orders and by orders waiting for payment. */
-  countCommitted(dishId: string): Promise<number> {
-    return this.countPortions(dishId, COMMITTED);
+  countCommitted(dishId: string, manager?: EntityManager): Promise<number> {
+    return this.countPortions(dishId, COMMITTED, manager);
   }
 
   countPaid(dishId: string): Promise<number> {
@@ -53,16 +64,15 @@ export class StockService {
   }
 
   async remaining(dish: Dish): Promise<number> {
+    if (dish.salesStopped) return 0;
     const redis = this.redisService.getClient();
     const live = Number((await redis.get(keyOf(dish.id))) ?? NaN);
-    if (!Number.isNaN(live)) return live;
+    if (!Number.isNaN(live)) return Math.max(0, live);
 
-    const left = dish.isSoldOut
-      ? 0
-      : dish.preparedQuantity - (await this.countCommitted(dish.id));
+    const left = dish.preparedQuantity - (await this.countCommitted(dish.id));
     // NX: a counter that appeared meanwhile may already hold a reservation.
     await redis.set(keyOf(dish.id), Math.max(0, left), 'NX');
-    return Number(await redis.get(keyOf(dish.id)));
+    return Math.max(0, Number(await redis.get(keyOf(dish.id))));
   }
 
   async reserve(dishId: string, quantity: number): Promise<number> {
@@ -95,6 +105,41 @@ export class StockService {
     }
     await this.syncFlags(dishId);
     return left;
+  }
+
+  /**
+   * Checks the portions against the saved orders, inside the transaction that
+   * saves a new one. Orders for the same dish wait for each other here.
+   */
+  async claim(
+    manager: EntityManager,
+    items: Array<{ dishId: string; quantity: number }>,
+  ): Promise<void> {
+    const wanted = new Map<string, number>();
+    for (const { dishId, quantity } of items) {
+      wanted.set(dishId, (wanted.get(dishId) ?? 0) + quantity);
+    }
+    const ids = [...wanted.keys()];
+    const dishes = await manager.query<
+      Array<{ id: string; name: string; prepared: number; stopped: boolean }>
+    >(
+      `SELECT id, name, prepared_quantity AS prepared, sales_stopped AS stopped
+       FROM dishes WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE`,
+      [ids],
+    );
+    const short: typeof dishes = [];
+    for (const dish of dishes) {
+      const committed = await this.countPortions(dish.id, COMMITTED, manager);
+      if (dish.stopped || committed + wanted.get(dish.id)! > dish.prepared) {
+        short.push(dish);
+      }
+    }
+    if (short.length > 0) {
+      throw new InsufficientPortionsError(
+        short.map(({ id }) => id),
+        short[0].name,
+      );
+    }
   }
 
   /** Adds portions back, or new ones, to a dish that is being counted. */
@@ -132,8 +177,9 @@ export class StockService {
   private async countPortions(
     dishId: string,
     statuses: string[],
+    db: Pick<EntityManager, 'query'> = this.dataSource,
   ): Promise<number> {
-    const [{ total }] = await this.dataSource.query<Array<{ total: number }>>(
+    const [{ total }] = await db.query<Array<{ total: number }>>(
       `SELECT COALESCE(SUM(item.quantity), 0)::int AS total
        FROM order_items item JOIN orders o ON o.id = item.order_id
        WHERE item.dish_id = $1 AND item.status <> 'REFUNDED'
@@ -147,8 +193,9 @@ export class StockService {
 /** Sets the flags of a dish that has this many portions left. */
 export function applyStock(dish: Dish, left: number): void {
   const now = new Date();
-  dish.isSoldOut = left <= 0;
-  dish.soldOutAt = left <= 0 ? (dish.soldOutAt ?? now) : null;
+  const soldOut = dish.salesStopped || left <= 0;
+  dish.isSoldOut = soldOut;
+  dish.soldOutAt = soldOut ? (dish.soldOutAt ?? now) : null;
   dish.lowStockAt =
-    left > 0 && left <= LOW_STOCK ? (dish.lowStockAt ?? now) : null;
+    !soldOut && left <= LOW_STOCK ? (dish.lowStockAt ?? now) : null;
 }

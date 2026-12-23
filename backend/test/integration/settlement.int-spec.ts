@@ -192,4 +192,82 @@ describe('settling payments', () => {
       expect(await menus.reservePortions(dish.id, 5)).toBe(0);
     });
   });
+
+  it('reports a split payment as pending until M-Pesa has paid', async () => {
+    const s = await h.student({ balance: 100 });
+    const dish = await h.dish({ price: 250, portions: 5 });
+    const order = await h.order(s.token, dish.id);
+    await h
+      .post(
+        '/payments/pay',
+        { orderId: order.id, method: 'MPESA', useWallet: true },
+        s.token,
+      )
+      .expect(201);
+    const status = async () =>
+      (await h.get(`/payments/status/${order.id}`, s.token)).body as object;
+    expect(await status()).toMatchObject({
+      status: 'PENDING',
+      orderStatus: 'PENDING',
+    });
+
+    const [{ id }] = await h.db.query<Array<{ id: string }>>(
+      "SELECT checkout_request_id AS id FROM payments WHERE method = 'MPESA'",
+    );
+    h.provider.set(id, { state: 'PAID' });
+    expect(await status()).toMatchObject({
+      status: 'COMPLETED',
+      orderStatus: 'CONFIRMED',
+      referenceCode: expect.any(String) as string,
+    });
+  });
+
+  describe('when the reply to a prompt is lost', () => {
+    const payment = async () => {
+      const [row] = await h.db.query<PaymentRow[]>('SELECT * FROM payments');
+      return row;
+    };
+    const loseReply = async () => {
+      h.provider.loseNextReply();
+      await topUp(100).expect(201);
+      await settlement.confirmPending();
+      expect((await payment()).status).toBe('PENDING');
+      h.provider.set('ws_CO_lost', { state: 'PAID' });
+    };
+
+    it('finds the payment through its callback address', async () => {
+      await loseReply();
+      const path = `/payments/mpesa/callback/${h.provider.callbackKey}`;
+      await h.post(path, successBody('ws_CO_lost')).expect(200);
+      await h.post(path, successBody('ws_CO_lost')).expect(200);
+      expect(await payment()).toMatchObject({
+        status: 'COMPLETED',
+        checkout_request_id: 'ws_CO_lost',
+      });
+      expect(await balance()).toBe(100);
+    });
+
+    it('ignores an address that was not made by us', async () => {
+      await loseReply();
+      const { id } = await payment();
+      for (const key of [id, `${id}.${'0'.repeat(64)}`, 'x']) {
+        await h
+          .post(`/payments/mpesa/callback/${key}`, successBody('ws_CO_lost'))
+          .expect(200);
+      }
+      expect(await payment()).toMatchObject({
+        status: 'PENDING',
+        checkout_request_id: null,
+      });
+    });
+
+    it('gives up after a day', async () => {
+      await loseReply();
+      await h.db.query(
+        "UPDATE payments SET created_at = NOW() - INTERVAL '25 hours'",
+      );
+      await settlement.confirmPending();
+      expect((await payment()).status).toBe('FAILED');
+    });
+  });
 });

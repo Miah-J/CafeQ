@@ -35,7 +35,9 @@ const REVENUE = `(
   SELECT CASE kind WHEN 'REFUND' THEN -amount ELSE amount END AS amount,
          created_at
   FROM payments
-  WHERE kind IN ('ORDER', 'REFUND') AND status = 'COMPLETED'
+  WHERE (kind IN ('ORDER', 'REFUND') AND status = 'COMPLETED')
+     -- Refunds were saved this way before the wallet had a ledger.
+     OR (kind = 'REFUND' AND status = 'REFUNDED')
 )`;
 
 /** Items of paid orders that were not refunded. */

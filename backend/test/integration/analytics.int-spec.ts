@@ -267,4 +267,14 @@ describe('analytics', () => {
       .expect(200);
     expect(res.body).toEqual([expect.objectContaining(event)]);
   });
+
+  it('subtracts refunds saved by earlier versions', async () => {
+    const { s, order } = await paidOrder();
+    await h.db.query(
+      `INSERT INTO payments (order_id, user_id, amount, kind, method, status)
+       VALUES ($1, $2, 250, 'REFUND', 'MPESA', 'REFUNDED')`,
+      [order.id, s.id],
+    );
+    expect((await revenue()).totalRevenue).toBe(0);
+  });
 });

@@ -39,6 +39,10 @@ export class Dish {
   @Column({ name: 'is_sold_out', default: false })
   isSoldOut: boolean;
 
+  /** Staff took it off sale. Portions that come back do not change that. */
+  @Column({ name: 'sales_stopped', default: false })
+  salesStopped: boolean;
+
   @Column({ name: 'image_url', type: 'varchar', length: 500, nullable: true })
   imageUrl: string | null;
 

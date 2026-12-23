@@ -239,6 +239,13 @@ export class LoyaltyService {
     entityManager?: EntityManager,
   ): Promise<void> {
     if (pointsToCredit <= 0) return;
+    // Staff can order too, but only students collect points.
+    const db = entityManager ?? this.loyaltyAccountRepository.manager;
+    const [student] = await db.query<object[]>(
+      'SELECT 1 FROM students WHERE id = $1',
+      [studentId],
+    );
+    if (!student) return;
 
     const account = await this.getOrCreateAccount(studentId, entityManager);
     

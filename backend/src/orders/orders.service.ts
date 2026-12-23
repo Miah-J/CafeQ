@@ -16,12 +16,15 @@ import {
 } from './dto/orders.dto';
 import { MenusService } from '../menus/menus.service';
 import { Dish } from '../menus/entities/dish.entity';
+import { InsufficientPortionsError } from '../menus/stock.service';
 import { Payment } from '../payments/entities/payment.entity';
 import { PublicUser, UsersService } from '../users/users.service';
 import { canReadOrder } from './order-access';
 import { PaymentsService } from '../payments/payments.service';
 import { SettlementService } from '../payments/settlement.service';
 import { LoyaltyService } from '../loyalty/loyalty.service';
+
+type NewItem = Pick<OrderItem, 'dishId' | 'quantity' | 'unitPrice'>;
 
 @Injectable()
 export class OrdersService {
@@ -130,7 +133,7 @@ export class OrdersService {
    */
   private async withPortions<T>(
     wanted: CreateOrderItemDto[],
-    save: (items: Array<Partial<OrderItem>>, total: number) => Promise<T>,
+    save: (items: NewItem[], total: number) => Promise<T>,
   ): Promise<T> {
     if (!wanted?.length) {
       throw new BadRequestException('Order must contain at least one item');
@@ -160,15 +163,22 @@ export class OrdersService {
       for (const { dishId, quantity } of reserved) {
         await this.menusService.releasePortions(dishId, quantity);
       }
+      if (error instanceof InsufficientPortionsError) {
+        // Redis had portions that the saved orders leave no room for.
+        for (const dishId of error.dishIds) {
+          await this.menusService.recountPortions(dishId);
+        }
+      }
       throw error;
     }
   }
 
   private async saveOrder(
     manager: EntityManager,
-    items: Array<Partial<OrderItem>>,
+    items: NewItem[],
     fields: Partial<Order>,
   ): Promise<Order> {
+    await this.menusService.claimPortions(manager, items);
     const order = await manager.save(
       manager.create(Order, { ...fields, status: 'PENDING', items }),
     );
