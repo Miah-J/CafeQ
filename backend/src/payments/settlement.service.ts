@@ -4,6 +4,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { KitchenService } from '../kitchen/kitchen.service';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { MenusService } from '../menus/menus.service';
+import { captureError } from '../observability/error-tracking';
 import { OrderItem } from '../orders/entities/order-item.entity';
 import { Order } from '../orders/entities/order.entity';
 import { lockOrder } from '../orders/order-lock';
@@ -136,6 +137,7 @@ export class SettlementService {
         );
       }
     } catch (error) {
+      captureError(error, { job: 'confirm-payments' });
       this.logger.error(
         `Could not check pending payments: ${(error as Error).message}`,
       );

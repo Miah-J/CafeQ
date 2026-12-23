@@ -1,9 +1,11 @@
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { HttpAdapterHost } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import * as fs from 'fs';
 import helmet from 'helmet';
 import { join } from 'path';
+import { ErrorFilter } from './observability/error.filter';
 import { REQUEST_ID_HEADER, requestLog } from './observability/request-log';
 import { SocketAdapter } from './socket.adapter';
 
@@ -12,6 +14,7 @@ export const UPLOADS_DIR = join(__dirname, '..', 'uploads');
 /** Shared by main.ts and the integration tests, so both run the same app. */
 export function configureApp(app: NestExpressApplication): void {
   app.use(requestLog);
+  app.useGlobalFilters(new ErrorFilter(app.get(HttpAdapterHost).httpAdapter));
   // The web app shows dish images from this origin.
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   const origin = app.get(ConfigService).getOrThrow<string>('web.origin');

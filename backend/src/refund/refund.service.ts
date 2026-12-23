@@ -8,6 +8,7 @@ import { Cron } from '@nestjs/schedule';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { MenusService } from '../menus/menus.service';
+import { captureError } from '../observability/error-tracking';
 import { OrderItem } from '../orders/entities/order-item.entity';
 import { Order } from '../orders/entities/order.entity';
 import { lockOrder } from '../orders/order-lock';
@@ -59,6 +60,7 @@ export class RefundService {
         stats.refundedItemsCount += refund.items.length;
         stats.totalRefundedAmount += refund.amount;
       } catch (error) {
+        captureError(error, { job: 'refund' });
         this.logger.error(
           `Could not refund order ${id}: ${(error as Error).message}`,
         );

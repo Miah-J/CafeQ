@@ -72,6 +72,13 @@ describe('validateEnv', () => {
     );
   });
 
+  it('takes an optional SENTRY_DSN', () => {
+    expect(validateEnv(valid).SENTRY_DSN).toBeUndefined();
+    expect(() => validateEnv({ ...valid, SENTRY_DSN: 'on' })).toThrow(
+      'SENTRY_DSN',
+    );
+  });
+
   it('reduces WEB_ORIGIN to an origin', () =>
     expect(
       validateEnv({ ...valid, WEB_ORIGIN: 'https://cafeq.test/' }).WEB_ORIGIN,
