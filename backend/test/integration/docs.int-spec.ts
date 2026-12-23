@@ -6,6 +6,7 @@ type Operation = {
   security?: object[];
   description?: string;
   'x-roles'?: string[];
+  parameters?: Array<{ name: string; in: string; required?: boolean }>;
 };
 
 const METHODS = ['get', 'post', 'patch', 'delete'] as const;
@@ -55,6 +56,14 @@ describe('API docs', () => {
     });
     expect(find('get', '/analytics/records')['x-roles']).toEqual(['Admin']);
     expect(find('get', '/auth/me')['x-roles']).toBeUndefined();
+  });
+
+  it('shows that the page and its size can be left out', () => {
+    const { parameters } = find('get', '/analytics/records');
+    expect(parameters?.map(({ name, required }) => [name, required])).toEqual([
+      ['page', false],
+      ['pageSize', false],
+    ]);
   });
 
   it('marks exactly the routes that need a sign-in', async () => {

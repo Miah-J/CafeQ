@@ -21,6 +21,12 @@ interface OrderRecord {
   createdAt: string;
 }
 
+interface OrderPage {
+  records: OrderRecord[];
+  /** Orders on all pages. */
+  total: number;
+}
+
 interface RefundResult {
   stats: { processedOrdersCount: number; refundedItemsCount: number; totalRefundedAmount: number };
 }
@@ -43,19 +49,25 @@ const methodText = (methods: string) =>
         .map((method) => METHODS[method] ?? method)
         .join(" and ");
 
-const PAGE = 50;
+const PAGE_SIZE = 50;
 
 const refundable = ({ status }: OrderRecord) =>
   status === "CONFIRMED" || status === "PARTIALLY_COLLECTED";
 
 export default function Orders() {
-  const { data, error: loadError, loading, reload } = useLoad<OrderRecord[]>(
-    "/analytics/records",
+  const [page, setPage] = useState(1);
+  const { data, error: loadError, loading, reload } = useLoad<OrderPage>(
+    `/analytics/records?page=${page}&pageSize=${PAGE_SIZE}`,
     5000,
   );
   const { busy, error, run } = useAction();
   const [done, setDone] = useState("");
-  const [shown, setShown] = useState(PAGE);
+  const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
+
+  const turnTo = (next: number) => {
+    setPage(next);
+    window.scrollTo(0, 0);
+  };
 
   const act = (work: () => Promise<string>) => {
     setDone("");
@@ -100,13 +112,13 @@ export default function Orders() {
       </div>
       <Messages done={done} errors={[error, loadError]} />
       {loading && <Loading label="Getting the orders" />}
-      {data?.length === 0 && (
+      {data?.total === 0 && (
         <div className="empty">
           <h2>No orders yet</h2>
           <p>They show up here as soon as someone orders.</p>
         </div>
       )}
-      {data && data.length > 0 && (
+      {data && data.total > 0 && (
         <section className="box" aria-label="All orders">
           <table className={styles.table}>
             <thead>
@@ -122,7 +134,7 @@ export default function Orders() {
               </tr>
             </thead>
             <tbody>
-              {data.slice(0, shown).map((order) => (
+              {data.records.map((order) => (
                 <tr key={order.orderId}>
                   <td data-label="Order">{order.orderId.slice(0, 8)}</td>
                   <td data-label="Placed">{dateTime(order.createdAt)}</td>
@@ -163,14 +175,31 @@ export default function Orders() {
               ))}
             </tbody>
           </table>
-          {data.length > shown && (
-            <button
-              type="button"
-              className="go alt wide mt-3"
-              onClick={() => setShown(shown + PAGE)}
+          {pages > 1 && (
+            <nav
+              className="mt-3 flex flex-wrap items-center justify-between gap-2"
+              aria-label="Pages of orders"
             >
-              Show more of {data.length} orders
-            </button>
+              <button
+                type="button"
+                className="go alt small"
+                disabled={page <= 1}
+                onClick={() => turnTo(page - 1)}
+              >
+                Newer
+              </button>
+              <span>
+                Page {page} of {pages}, {plural(data.total, "order")}
+              </span>
+              <button
+                type="button"
+                className="go alt small"
+                disabled={page >= pages}
+                onClick={() => turnTo(page + 1)}
+              >
+                Older
+              </button>
+            </nav>
           )}
         </section>
       )}
