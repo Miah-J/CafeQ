@@ -1,0 +1,69 @@
+.track {
+  display: block;
+  height: 14px;
+  margin-top: 4px;
+  border-radius: 4px;
+  background: #fff;
+}
+.track > span {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: #1f5fd0;
+}
+.numbers summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.numbers table {
+  width: 100%;
+  text-align: left;
+}
+.numbers th,
+.numbers td {
+  padding: 4px 8px 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+.numbers tbody th {
+  font-weight: 450;
+}
+.hours {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 2px;
+  text-align: center;
+  font-size: 15px;
+}
+.hours th {
+  font-weight: 600;
+}
+.hours tr > :first-child {
+  width: 52px;
+  text-align: left;
+}
+.hours td {
+  height: 28px;
+  border-radius: 4px;
+  background: #fff;
+  font-weight: 700;
+}
+.hours td[data-level="1"] {
+  background: #c5dcfa;
+}
+.hours td[data-level="2"] {
+  background: #93bdf3;
+}
+.hours td[data-level="3"] {
+  background: #1f5fd0;
+  color: #fff;
+}
+.hours td[data-level="4"] {
+  background: #0e2350;
+  color: #fff;
+}
