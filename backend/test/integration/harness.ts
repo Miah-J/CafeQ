@@ -93,6 +93,10 @@ export interface Harness {
   ): Promise<{ id: string }>;
   get(path: string, token?: string): request.Test;
   post(path: string, body?: object, token?: string): request.Test;
+  request(
+    method: 'get' | 'post' | 'patch' | 'delete',
+    path: string,
+  ): request.Test;
   reset(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -233,6 +237,8 @@ export async function startHarness(): Promise<Harness> {
     get: (path, token) => withToken(http().get(path), token),
     post: (path, body = {}, token) =>
       withToken(http().post(path).send(body), token),
+
+    request: (method, path) => withToken(http()[method](path)),
 
     async reset() {
       const tables = await db.query<Array<{ name: string }>>(

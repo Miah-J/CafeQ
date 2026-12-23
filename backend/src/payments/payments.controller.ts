@@ -11,48 +11,17 @@ import {
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
+import { ApiBearerAuth } from '@nestjs/swagger';
 import { PaymentsService } from './payments.service';
 import type { MpesaCallbackPayload } from './payments.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { PublicUser } from '../users/users.service';
 import {
-  IsBoolean,
-  IsIn,
-  IsInt,
-  IsNotEmpty,
-  IsUUID,
-  Max,
-  Min,
-} from 'class-validator';
-
-/** Safaricom's limit for one transaction, in KES (raised August 2023). */
-const MAX_MPESA_AMOUNT = 250_000;
-
-export class TriggerStkPushDto {
-  @IsUUID()
-  @IsNotEmpty()
-  orderId: string;
-}
-
-export class ProcessPaymentDto {
-  @IsUUID()
-  @IsNotEmpty()
-  orderId: string;
-
-  @IsIn(['MPESA', 'WALLET'])
-  method: 'MPESA' | 'WALLET';
-
-  @IsBoolean()
-  useWallet: boolean;
-}
-
-export class TopUpWalletDto {
-  @IsInt()
-  @Min(1)
-  @Max(MAX_MPESA_AMOUNT)
-  amount: number;
-}
+  ProcessPaymentDto,
+  TopUpWalletDto,
+  TriggerStkPushDto,
+} from './dto/payments.dto';
 
 @Controller('payments')
 export class PaymentsController {
@@ -60,6 +29,7 @@ export class PaymentsController {
 
   @Post('pay')
   @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   async processPayment(
     @CurrentUser() user: PublicUser,
     @Body() dto: ProcessPaymentDto,
@@ -74,6 +44,7 @@ export class PaymentsController {
 
   @Post('stk-push')
   @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   async triggerStkPush(
     @CurrentUser() user: PublicUser,
     @Body() dto: TriggerStkPushDto,
@@ -83,6 +54,7 @@ export class PaymentsController {
 
   @Post('wallet/topup')
   @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   async triggerWalletTopUp(
     @CurrentUser() user: PublicUser,
     @Body() dto: TopUpWalletDto,
@@ -92,6 +64,7 @@ export class PaymentsController {
 
   @Get('wallet/balance')
   @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   async getWalletBalance(@CurrentUser() user: PublicUser) {
     const balance = await this.paymentsService.getWalletBalance(user.id);
     return { balance };
@@ -99,12 +72,14 @@ export class PaymentsController {
 
   @Get('history')
   @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   async getTransactionHistory(@CurrentUser() user: PublicUser) {
     return this.paymentsService.getTransactionHistory(user.id);
   }
 
   @Get('status/:orderId')
   @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   async getPaymentStatus(
     @CurrentUser() user: PublicUser,
     @Param('orderId', ParseUUIDPipe) orderId: string,
@@ -114,6 +89,7 @@ export class PaymentsController {
 
   @Get('status/payment/:paymentId')
   @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   async getPaymentStatusByPaymentId(
     @CurrentUser() user: PublicUser,
     @Param('paymentId', ParseUUIDPipe) paymentId: string,

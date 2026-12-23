@@ -13,6 +13,8 @@ describe('LoyaltyService', () => {
   beforeEach(async () => {
     accountRepoMock = {
       findOne: jest.fn(),
+      findOneOrFail: jest.fn(),
+      query: jest.fn(),
       save: jest.fn(),
       count: jest.fn(),
     };
@@ -64,15 +66,14 @@ describe('LoyaltyService', () => {
 
     it('should create and return new account if not found', async () => {
       accountRepoMock.findOne.mockResolvedValue(null);
-      accountRepoMock.save.mockImplementation((acc: object) =>
-        Promise.resolve({ id: 'acc-new', ...acc }),
-      );
+      const opened = { id: 'acc-new', studentId: 'stud-2', pointsBalance: 0 };
+      accountRepoMock.findOneOrFail.mockResolvedValue(opened);
 
-      const result = await service.getOrCreateAccount('stud-2');
-      expect(result.studentId).toBe('stud-2');
-      expect(result.pointsBalance).toBe(0);
-      expect(result.status).toBe('ACTIVE');
-      expect(accountRepoMock.save).toHaveBeenCalled();
+      expect(await service.getOrCreateAccount('stud-2')).toEqual(opened);
+      expect(accountRepoMock.query).toHaveBeenCalledWith(
+        expect.stringContaining('ON CONFLICT (student_id) DO NOTHING'),
+        ['stud-2'],
+      );
     });
   });
 

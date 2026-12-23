@@ -108,8 +108,9 @@ export class StockService {
   }
 
   /**
-   * Checks the portions against the saved orders, inside the transaction that
-   * saves a new one. Orders for the same dish wait for each other here.
+   * Checks the menu and the portions against the saved orders, inside the
+   * transaction that saves a new one. Orders for the same dish wait for each
+   * other here, and the menu cannot be replaced until the order is saved.
    */
   async claim(
     manager: EntityManager,
@@ -121,12 +122,27 @@ export class StockService {
     }
     const ids = [...wanted.keys()];
     const dishes = await manager.query<
-      Array<{ id: string; name: string; prepared: number; stopped: boolean }>
+      Array<{
+        id: string;
+        name: string;
+        prepared: number;
+        stopped: boolean;
+        active: boolean;
+      }>
     >(
-      `SELECT id, name, prepared_quantity AS prepared, sales_stopped AS stopped
-       FROM dishes WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE`,
+      `SELECT dish.id, dish.name, dish.prepared_quantity AS prepared,
+              dish.sales_stopped AS stopped, menu.is_active AS active
+       FROM dishes dish JOIN menus menu ON menu.id = dish.menu_id
+       WHERE dish.id = ANY($1) ORDER BY dish.id
+       FOR NO KEY UPDATE OF dish FOR SHARE OF menu`,
       [ids],
     );
+    const gone = dishes.find(({ active }) => !active);
+    if (gone || dishes.length < ids.length) {
+      throw new BadRequestException(
+        `${gone?.name ?? 'Selected dish'} is no longer on the menu`,
+      );
+    }
     const short: typeof dishes = [];
     for (const dish of dishes) {
       const committed = await this.countPortions(dish.id, COMMITTED, manager);

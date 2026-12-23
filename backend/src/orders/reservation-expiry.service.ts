@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { DataSource } from 'typeorm';
+import { captureError } from '../observability/error-tracking';
 import { SettlementService } from '../payments/settlement.service';
 
 /** How long an unpaid order holds its portions. */
@@ -26,6 +27,7 @@ export class ReservationExpiryService {
       const expired = await this.expireStale();
       if (expired > 0) this.logger.log(`Expired ${expired} unpaid orders`);
     } catch (error) {
+      captureError(error, { job: 'expire-orders' });
       this.logger.error(`Could not expire orders: ${(error as Error).message}`);
     } finally {
       this.running = false;
@@ -58,6 +60,7 @@ export class ReservationExpiryService {
           expired++;
         }
       } catch (error) {
+        captureError(error, { job: 'expire-orders' });
         this.logger.error(
           `Could not expire order ${order.id}: ${(error as Error).message}`,
         );

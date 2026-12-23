@@ -2,6 +2,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { MenusService } from './menus.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { Not } from 'typeorm';
 import { Menu } from './entities/menu.entity';
 import { Dish } from './entities/dish.entity';
 import { OrderItem } from '../orders/entities/order-item.entity';
@@ -195,7 +196,7 @@ describe('MenusService', () => {
       const result = await service.publishMenu('menu-123');
 
       expect(menuRepoMock.update).toHaveBeenCalledWith(
-        { isActive: true },
+        { isActive: true, id: Not('menu-123') },
         { isActive: false },
       );
       for (const dish of dishes) {

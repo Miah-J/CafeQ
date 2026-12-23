@@ -18,9 +18,13 @@ export interface Env {
   SMTP_URL: string;
   SMS_MODE: 'simulate' | 'live';
   KENYASMS_API_KEY?: string;
+  SENTRY_DSN?: string;
+  API_DOCS: boolean;
+  TRUSTED_PROXIES: number;
 }
 
 const MIN_SECRET_LENGTH = 32;
+const MAX_PROXIES = 10;
 const PLACEHOLDER = /^your_|^default|change.?me/i;
 
 // SHA-256 of the database password that older commits published.
@@ -107,6 +111,24 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   const smsMode = oneOf('SMS_MODE', ['simulate', 'live'] as const, 'simulate');
   if (smsMode === 'live') required('KENYASMS_API_KEY');
 
+  const apiDocs = oneOf(
+    'API_DOCS',
+    ['true', 'false'] as const,
+    nodeEnv === 'production' ? 'false' : 'true',
+  );
+
+  const trustedProxies = read('TRUSTED_PROXIES') ?? '0';
+  if (!/^\d+$/.test(trustedProxies) || Number(trustedProxies) > MAX_PROXIES) {
+    problems.push(
+      `TRUSTED_PROXIES must be a whole number from 0 to ${MAX_PROXIES}`,
+    );
+  }
+
+  const sentryDsn = read('SENTRY_DSN');
+  if (sentryDsn && !parseUrl(sentryDsn)) {
+    problems.push('SENTRY_DSN must be a URL');
+  }
+
   const env: Env = {
     NODE_ENV: nodeEnv,
     DATABASE_URL: databaseUrl,
@@ -132,6 +154,9 @@ export function validateEnv(raw: Record<string, unknown>): Env {
         : (read('SMTP_URL') ?? 'smtp://localhost:1025'),
     SMS_MODE: smsMode,
     KENYASMS_API_KEY: read('KENYASMS_API_KEY'),
+    SENTRY_DSN: sentryDsn,
+    API_DOCS: apiDocs === 'true',
+    TRUSTED_PROXIES: Number(trustedProxies),
   };
 
   if (problems.length > 0) {

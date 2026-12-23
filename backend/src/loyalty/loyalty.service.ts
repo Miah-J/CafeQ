@@ -19,26 +19,29 @@ export class LoyaltyService {
   ): Promise<LoyaltyAccount> {
     if (entityManager) {
       // Locked, so two orders cannot spend the same points.
-      await entityManager.query(
-        `INSERT INTO loyalty_accounts (student_id) VALUES ($1)
-         ON CONFLICT (student_id) DO NOTHING`,
-        [studentId],
-      );
+      await this.openAccount(studentId, entityManager);
       return entityManager.findOneOrFail(LoyaltyAccount, {
         where: { studentId },
         lock: { mode: 'pessimistic_write' },
       });
     }
     const repo = this.loyaltyAccountRepository;
-    let account = await repo.findOne({ where: { studentId } });
-    if (!account) {
-      account = new LoyaltyAccount();
-      account.studentId = studentId;
-      account.pointsBalance = 0;
-      account.status = 'ACTIVE';
-      account = await repo.save(account);
-    }
-    return account;
+    const account = await repo.findOne({ where: { studentId } });
+    if (account) return account;
+    await this.openAccount(studentId, repo);
+    return repo.findOneOrFail({ where: { studentId } });
+  }
+
+  /** Does nothing when another request has just opened the account. */
+  private async openAccount(
+    studentId: string,
+    db: Pick<EntityManager, 'query'>,
+  ): Promise<void> {
+    await db.query(
+      `INSERT INTO loyalty_accounts (student_id) VALUES ($1)
+       ON CONFLICT (student_id) DO NOTHING`,
+      [studentId],
+    );
   }
 
   async getLoyaltyStatus(studentId: string) {
