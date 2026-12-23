@@ -34,6 +34,11 @@ document is at `/docs-json`. In production both are off unless `API_DOCS=true`.
 
 To try a route that needs a sign-in, call `POST /auth/login`, press **Authorize** and paste the token.
 
+## Behind a proxy
+
+Set `TRUSTED_PROXIES` to the number of proxies in front of the API, often 1 on a host. Without it all
+visitors share the proxy's address, and with it the limit of 10 sign-in attempts a minute.
+
 ## Watch it
 
 | What | How |

@@ -14,11 +14,14 @@ export const UPLOADS_DIR = join(__dirname, '..', 'uploads');
 
 /** Shared by main.ts and the integration tests, so both run the same app. */
 export function configureApp(app: NestExpressApplication): void {
+  const config = app.get(ConfigService);
+  // How many proxies add to X-Forwarded-For. With 0 the header is ignored, so
+  // a visitor cannot get around the sign-in limit by inventing addresses.
+  app.set('trust proxy', config.getOrThrow<number>('proxies.trusted'));
   app.use(requestLog);
   app.useGlobalFilters(new ErrorFilter(app.get(HttpAdapterHost).httpAdapter));
   // The web app shows dish images from this origin.
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  const config = app.get(ConfigService);
   const origin = config.getOrThrow<string>('web.origin');
   app.enableCors({ origin, exposedHeaders: [REQUEST_ID_HEADER] });
   app.useWebSocketAdapter(new SocketAdapter(app, origin));

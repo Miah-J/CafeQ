@@ -20,9 +20,11 @@ export interface Env {
   KENYASMS_API_KEY?: string;
   SENTRY_DSN?: string;
   API_DOCS: boolean;
+  TRUSTED_PROXIES: number;
 }
 
 const MIN_SECRET_LENGTH = 32;
+const MAX_PROXIES = 10;
 const PLACEHOLDER = /^your_|^default|change.?me/i;
 
 // SHA-256 of the database password that older commits published.
@@ -115,6 +117,13 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     nodeEnv === 'production' ? 'false' : 'true',
   );
 
+  const trustedProxies = read('TRUSTED_PROXIES') ?? '0';
+  if (!/^\d+$/.test(trustedProxies) || Number(trustedProxies) > MAX_PROXIES) {
+    problems.push(
+      `TRUSTED_PROXIES must be a whole number from 0 to ${MAX_PROXIES}`,
+    );
+  }
+
   const sentryDsn = read('SENTRY_DSN');
   if (sentryDsn && !parseUrl(sentryDsn)) {
     problems.push('SENTRY_DSN must be a URL');
@@ -147,6 +156,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     KENYASMS_API_KEY: read('KENYASMS_API_KEY'),
     SENTRY_DSN: sentryDsn,
     API_DOCS: apiDocs === 'true',
+    TRUSTED_PROXIES: Number(trustedProxies),
   };
 
   if (problems.length > 0) {
