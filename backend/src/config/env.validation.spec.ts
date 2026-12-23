@@ -72,6 +72,23 @@ describe('validateEnv', () => {
     );
   });
 
+  it('shows the API docs in production only when asked', () => {
+    const production = {
+      ...valid,
+      NODE_ENV: 'production',
+      SMTP_URL: 'smtp://mail',
+    };
+    expect(validateEnv(valid).API_DOCS).toBe(true);
+    expect(validateEnv(production).API_DOCS).toBe(false);
+    expect(validateEnv({ ...production, API_DOCS: 'true' }).API_DOCS).toBe(
+      true,
+    );
+    expect(validateEnv({ ...valid, API_DOCS: 'false' }).API_DOCS).toBe(false);
+    expect(() => validateEnv({ ...valid, API_DOCS: 'yes' })).toThrow(
+      'API_DOCS',
+    );
+  });
+
   it('takes an optional SENTRY_DSN', () => {
     expect(validateEnv(valid).SENTRY_DSN).toBeUndefined();
     expect(() => validateEnv({ ...valid, SENTRY_DSN: 'on' })).toThrow(

@@ -5,6 +5,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import * as fs from 'fs';
 import helmet from 'helmet';
 import { join } from 'path';
+import { setUpApiDocs } from './docs/api-docs';
 import { ErrorFilter } from './observability/error.filter';
 import { REQUEST_ID_HEADER, requestLog } from './observability/request-log';
 import { SocketAdapter } from './socket.adapter';
@@ -17,7 +18,8 @@ export function configureApp(app: NestExpressApplication): void {
   app.useGlobalFilters(new ErrorFilter(app.get(HttpAdapterHost).httpAdapter));
   // The web app shows dish images from this origin.
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  const origin = app.get(ConfigService).getOrThrow<string>('web.origin');
+  const config = app.get(ConfigService);
+  const origin = config.getOrThrow<string>('web.origin');
   app.enableCors({ origin, exposedHeaders: [REQUEST_ID_HEADER] });
   app.useWebSocketAdapter(new SocketAdapter(app, origin));
 
@@ -31,4 +33,5 @@ export function configureApp(app: NestExpressApplication): void {
       forbidNonWhitelisted: true,
     }),
   );
+  if (config.getOrThrow<boolean>('docs.enabled')) setUpApiDocs(app);
 }

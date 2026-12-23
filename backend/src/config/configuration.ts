@@ -9,6 +9,7 @@ export default () => {
     pgcrypto: { key: env.PGCRYPTO_KEY },
     web: { origin: env.WEB_ORIGIN },
     api: { publicUrl: env.PUBLIC_API_URL },
+    docs: { enabled: env.API_DOCS },
     mpesa: {
       mode: env.MPESA_MODE,
       baseUrl: env.MPESA_BASE_URL,

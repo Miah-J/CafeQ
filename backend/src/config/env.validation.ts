@@ -19,6 +19,7 @@ export interface Env {
   SMS_MODE: 'simulate' | 'live';
   KENYASMS_API_KEY?: string;
   SENTRY_DSN?: string;
+  API_DOCS: boolean;
 }
 
 const MIN_SECRET_LENGTH = 32;
@@ -108,6 +109,12 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   const smsMode = oneOf('SMS_MODE', ['simulate', 'live'] as const, 'simulate');
   if (smsMode === 'live') required('KENYASMS_API_KEY');
 
+  const apiDocs = oneOf(
+    'API_DOCS',
+    ['true', 'false'] as const,
+    nodeEnv === 'production' ? 'false' : 'true',
+  );
+
   const sentryDsn = read('SENTRY_DSN');
   if (sentryDsn && !parseUrl(sentryDsn)) {
     problems.push('SENTRY_DSN must be a URL');
@@ -139,6 +146,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     SMS_MODE: smsMode,
     KENYASMS_API_KEY: read('KENYASMS_API_KEY'),
     SENTRY_DSN: sentryDsn,
+    API_DOCS: apiDocs === 'true',
   };
 
   if (problems.length > 0) {
