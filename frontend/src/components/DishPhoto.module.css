@@ -1,5 +1,7 @@
 .frame {
   display: block;
+  /* Without this a tall photo stretches the square. */
+  min-height: 0;
   aspect-ratio: 1;
   container-type: inline-size;
   filter: drop-shadow(0 14px 18px rgba(14, 35, 80, 0.28));
@@ -14,6 +16,7 @@
 /* A white plate: rim, a fine shadow line, then the food or the initials */
 .plate {
   display: grid;
+  grid-template: 100% / 100%;
   place-items: center;
   border-radius: 50%;
   background: radial-gradient(circle at 38% 30%, #fff 40%, #eef3f9 100%);
