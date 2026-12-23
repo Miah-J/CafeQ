@@ -50,7 +50,7 @@ describe('error tracking', () => {
       environment: 'test',
       tags: { requestId: 'abc-123', route: '/orders/:id' },
     });
-    const error = event.exception.values?.[0];
+    const error = event.exception?.values?.[0];
     expect(error).toMatchObject({ type: 'TypeError', value: 'boom' });
     expect(JSON.stringify(error?.stacktrace)).toContain('error-tracking.spec');
   });
