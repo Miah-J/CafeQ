@@ -1,4 +1,6 @@
-// backend/seed-wallet.js
+// Sets the sample student's wallet to KES 5000.
+//   node seed-wallet.js          every time
+//   node seed-wallet.js --once   only if this script never did it before
 const { Client } = require('pg');
 const requireEnv = require('./load-env');
 
@@ -16,12 +18,19 @@ async function main() {
     );
 
     if (userRes.rows.length === 0) {
-      console.error('Student user not found');
-      await client.end();
-      return;
+      throw new Error('Student user not found');
     }
 
     const userId = userRes.rows[0].id;
+    const seeded = await client.query(
+      `SELECT 1 FROM wallet_entries
+       WHERE user_id = $1 AND idempotency_key LIKE 'seed:%' LIMIT 1`,
+      [userId]
+    );
+    if (process.argv.includes('--once') && seeded.rowCount > 0) {
+      console.log('The student wallet was set before, so it was left alone.');
+      return;
+    }
     // A balance is the sum of its entries, so the difference is recorded too.
     await client.query(
       `WITH before AS (
@@ -40,6 +49,7 @@ async function main() {
     console.log('Successfully set student wallet balance to KES 5000.00');
   } catch (err) {
     console.error('Error seeding wallet:', err);
+    process.exitCode = 1;
   } finally {
     await client.end();
   }
@@ -47,5 +57,6 @@ async function main() {
 
 main().catch(err => {
   console.error(err);
+  process.exitCode = 1;
   client.end();
 });
