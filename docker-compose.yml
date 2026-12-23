@@ -8,7 +8,12 @@
 # To pause and carry on: docker compose stop, docker compose start
 # To delete all data and start again: docker compose down -v
 #
-# To use other ports, set CAFEQ_WEB_PORT, CAFEQ_API_PORT or CAFEQ_MAIL_PORT.
+# If Docker says a port is not available or already allocated, choose another
+# in a file named .env next to this one, then run the command again:
+#   3000  CAFEQ_WEB_PORT=3100
+#   3001  CAFEQ_API_PORT=3101
+#   8025  CAFEQ_MAIL_PORT=8125
+#
 # For a public copy behind HTTPS, set CAFEQ_WEB_URL and CAFEQ_API_URL.
 
 # The api service builds this image, and secrets and setup use it too.
