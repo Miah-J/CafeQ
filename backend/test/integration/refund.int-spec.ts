@@ -1,5 +1,6 @@
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { SettlementService } from '../../src/payments/settlement.service';
+import { WalletService } from '../../src/payments/wallet.service';
 import { RefundService } from '../../src/refund/refund.service';
 import { Account, Harness, startHarness } from './harness';
 
@@ -192,5 +193,19 @@ describe('refunds', () => {
     const jobs = [...h.app.get(SchedulerRegistry).getCronJobs().values()];
     const daily = jobs.find((job) => job.cronTime.source === '59 23 * * *');
     expect(daily?.cronTime.timeZone).toBe('Africa/Nairobi');
+  });
+
+  it('refunds what staff did not collect of their own order', async () => {
+    const cashier = await h.staff('Cashier');
+    await h.db.transaction((manager) =>
+      h.app.get(WalletService).credit(manager, cashier.id, 500, 'test:staff'),
+    );
+    const { itemIds } = await place(cashier, [200, 100]);
+    const server = await h.staff('ServingStaff');
+    await h
+      .post(`/collection/collect/${itemIds[0]}`, {}, server.token)
+      .expect(201);
+    await refunds.processUncollectedRefunds();
+    expect(await balanceOf(cashier)).toBe(300);
   });
 });
