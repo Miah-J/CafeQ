@@ -1,29 +1,25 @@
-import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-sans",
+const funnel = localFont({
+  src: "../fonts/FunnelDisplay.woff2",
+  weight: "300 800",
+  variable: "--font-funnel",
 });
 
 export const metadata: Metadata = {
-  title: "CafeQ",
-  description: "Pre-order pickup app for students",
+  title: { default: "CafeQ: order at 11:50, eat at 12:40", template: "CafeQ: %s" },
+  description:
+    "Order your campus lunch ahead, pay from your phone and collect it without queueing.",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export const viewport: Viewport = { themeColor: "#bfe0ff" };
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html
-      lang="en"
-      className={`h-full antialiased ${inter.variable}`}
-    >
-      <body className="min-h-full flex flex-col font-sans bg-background text-ink">{children}</body>
+    <html lang="en" className={funnel.variable} data-scroll-behavior="smooth">
+      <body>{children}</body>
     </html>
   );
 }
-
