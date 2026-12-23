@@ -12,15 +12,19 @@ import { NotFoundException, BadRequestException } from '@nestjs/common';
 
 describe('CollectionService', () => {
   let service: CollectionService;
-  let orderRepoMock: any;
-  let orderItemRepoMock: any;
-  let referenceRepoMock: any;
-  let dishRepoMock: any;
-  let usersServiceMock: any;
-  let collectionGatewayMock: any;
-  let dataSourceMock: any;
-  let managerMock: any;
-  let queryRunnerMock: any;
+  let orderRepoMock: Record<string, jest.Mock>;
+  let orderItemRepoMock: Record<string, jest.Mock>;
+  let referenceRepoMock: Record<string, jest.Mock>;
+  let dishRepoMock: Record<string, jest.Mock>;
+  let usersServiceMock: Record<string, jest.Mock>;
+  let collectionGatewayMock: Record<string, jest.Mock>;
+  let dataSourceMock: Record<string, jest.Mock>;
+  let managerMock: Record<string, jest.Mock>;
+  let queryRunnerMock: {
+    [member: string]: unknown;
+    commitTransaction: jest.Mock;
+    rollbackTransaction: jest.Mock;
+  };
 
   beforeEach(async () => {
     orderRepoMock = {

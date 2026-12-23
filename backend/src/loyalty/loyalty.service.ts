@@ -1,8 +1,4 @@
-import {
-  Injectable,
-  BadRequestException,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, EntityManager, Between } from 'typeorm';
 import { LoyaltyAccount } from './entities/loyalty-account.entity';
@@ -51,16 +47,13 @@ export class LoyaltyService {
     // Tiers mapping
     let tier = 'Bronze';
     let nextTier = 'Silver';
-    let threshold = 200;
 
     if (account.pointsBalance >= 500) {
       tier = 'Gold';
       nextTier = 'N/A';
-      threshold = 500;
     } else if (account.pointsBalance >= 200) {
       tier = 'Silver';
       nextTier = 'Gold';
-      threshold = 500;
     }
 
     let progressToNextTier = 1.0;

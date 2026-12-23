@@ -7,6 +7,20 @@ import { OrderItem } from '../orders/entities/order-item.entity';
 import { StockService } from '../menus/stock.service';
 import { KitchenGateway } from './kitchen.gateway';
 
+export interface PreparationTicket {
+  orderId: string;
+  referenceCode: string;
+  createdAt: Date;
+  status: string;
+  items: Array<{
+    itemId: string;
+    dishId: string;
+    dishName: string;
+    quantity: number;
+    status: string;
+  }>;
+}
+
 @Injectable()
 export class KitchenService {
   private readonly logger = new Logger(KitchenService.name);
@@ -96,7 +110,7 @@ export class KitchenService {
       },
     });
 
-    const ticketsMap = new Map<string, any>();
+    const ticketsMap = new Map<string, PreparationTicket>();
     for (const item of items) {
       const order = item.order;
       const refCode = order.referenceNumber
@@ -108,17 +122,19 @@ export class KitchenService {
       });
       const dishName = dish ? dish.name : 'Unknown Dish';
 
-      if (!ticketsMap.has(order.id)) {
-        ticketsMap.set(order.id, {
+      let ticket = ticketsMap.get(order.id);
+      if (!ticket) {
+        ticket = {
           orderId: order.id,
           referenceCode: refCode,
           createdAt: order.createdAt,
           status: order.status,
           items: [],
-        });
+        };
+        ticketsMap.set(order.id, ticket);
       }
 
-      ticketsMap.get(order.id).items.push({
+      ticket.items.push({
         itemId: item.id,
         dishId: item.dishId,
         dishName: dishName,

@@ -57,12 +57,14 @@ describe('OrdersService', () => {
     };
 
     managerMock = {
-      create: jest.fn((_entity, fields) => fields),
+      create: jest.fn((_entity: unknown, fields: object) => fields),
       save: jest.fn(),
     };
 
     dataSourceMock = {
-      transaction: jest.fn((work) => work(managerMock)),
+      transaction: jest.fn((work: (manager: unknown) => unknown) =>
+        work(managerMock),
+      ),
     };
 
     const module: TestingModule = await Test.createTestingModule({

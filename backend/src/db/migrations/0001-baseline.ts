@@ -11,8 +11,8 @@ export class Baseline1797960000001 implements MigrationInterface {
     await queryRunner.query(LATER_ADDITIONS);
   }
 
-  async down(): Promise<void> {
-    throw new Error('The baseline cannot be reverted');
+  down(): Promise<void> {
+    return Promise.reject(new Error('The baseline cannot be reverted'));
   }
 }
 

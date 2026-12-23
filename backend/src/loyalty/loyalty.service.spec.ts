@@ -7,8 +7,8 @@ import { BadRequestException } from '@nestjs/common';
 
 describe('LoyaltyService', () => {
   let service: LoyaltyService;
-  let accountRepoMock: any;
-  let transactionRepoMock: any;
+  let accountRepoMock: Record<string, jest.Mock>;
+  let transactionRepoMock: Record<string, jest.Mock>;
 
   beforeEach(async () => {
     accountRepoMock = {
@@ -64,7 +64,7 @@ describe('LoyaltyService', () => {
 
     it('should create and return new account if not found', async () => {
       accountRepoMock.findOne.mockResolvedValue(null);
-      accountRepoMock.save.mockImplementation((acc: any) =>
+      accountRepoMock.save.mockImplementation((acc: object) =>
         Promise.resolve({ id: 'acc-new', ...acc }),
       );
 
