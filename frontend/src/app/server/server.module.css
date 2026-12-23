@@ -1,0 +1,63 @@
+.page {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 12px 32px;
+}
+.code {
+  height: 104px;
+  border-radius: 26px;
+  font-size: clamp(44px, 13vw, 76px);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.keys {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+.keys button {
+  min-height: 56px;
+  border-radius: 16px;
+  background: var(--pale);
+  font-size: 24px;
+  font-weight: 700;
+}
+.keys button:hover {
+  background: var(--sky);
+}
+.keys .wide {
+  grid-column: span 3;
+  font-size: 18px;
+}
+.found {
+  margin-bottom: 10px;
+  padding: 18px;
+  border-radius: 32px;
+  background: var(--lime);
+  text-align: center;
+  font-weight: 600;
+}
+.found strong {
+  margin: 6px 0;
+}
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin: 0 0 10px;
+}
+.item b {
+  font-size: 24px;
+  line-height: 1.15;
+}
+
+@media (min-width: 600px) {
+  .keys {
+    gap: 8px;
+  }
+}
