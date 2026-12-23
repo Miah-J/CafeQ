@@ -1,0 +1,132 @@
+/* One row that slides sideways on a phone. The padding leaves room for focus rings. */
+.tools {
+  flex-wrap: nowrap;
+  padding: 6px 14px 14px;
+  margin-top: -6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tools button {
+  flex: none;
+}
+.menu {
+  display: grid;
+  gap: 10px;
+  padding: 0 12px 118px;
+}
+.dish {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 132px;
+  padding-right: 14px;
+  border-radius: 28px;
+  background: var(--pale);
+  overflow: hidden;
+}
+.photo {
+  width: 134px;
+  margin-left: -22px;
+}
+.dish h2 {
+  font-size: 21px;
+  line-height: 1.08;
+}
+.text {
+  padding: 10px 0;
+}
+.price {
+  margin-top: 4px;
+  font-weight: 700;
+}
+.note {
+  font-size: 16px;
+}
+.low {
+  color: var(--red-ink);
+  font-weight: 700;
+}
+.add > :global(.qty) {
+  flex-direction: column-reverse;
+}
+.add button {
+  width: 44px;
+  height: 44px;
+}
+
+.dish:nth-child(4n + 2) {
+  background: #ffdfce;
+}
+.dish:nth-child(4n + 3) {
+  background: #e3f5bf;
+}
+.dish:nth-child(4n) {
+  background: #ffe7ad;
+}
+.dish:nth-child(4n + 5) {
+  background: #ffdce8;
+}
+.dish.gone {
+  background: #eceef1;
+}
+.gone .photo {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.dish.big {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: stretch;
+  gap: 0;
+  min-height: 330px;
+  padding: 0;
+  background: var(--sky);
+}
+.big .photo {
+  width: 330px;
+  margin: -106px -60px 0 auto;
+}
+.big .text {
+  position: relative;
+  padding: 6px 18px 16px;
+}
+.big .text p {
+  margin-right: 142px;
+}
+.big h2 {
+  font-size: 33px;
+}
+.big .add {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+}
+.big .add > :global(.qty) {
+  flex-direction: row;
+}
+.big .add button {
+  width: 48px;
+  height: 48px;
+}
+
+@media (min-width: 900px) {
+  .menu {
+    grid-template-columns: 1.1fr 1fr;
+    align-content: start;
+  }
+  .dish.big {
+    grid-row: span 4;
+    min-height: 560px;
+  }
+  .big .photo {
+    width: 570px;
+    margin: -138px -110px 0 auto;
+  }
+  .big h2 {
+    font-size: 56px;
+  }
+}

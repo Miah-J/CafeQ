@@ -21,6 +21,11 @@ function initials(name: string): string {
     .join("");
 }
 
+const stockPhoto = (name: string) => STOCK_PHOTOS[name.trim().toLowerCase()];
+
+export const hasPhoto = (dish: { name: string; imageUrl?: string | null }) =>
+  Boolean(dish.imageUrl || stockPhoto(dish.name));
+
 export interface DishPhotoProps {
   name: string;
   imageUrl?: string | null;
@@ -35,7 +40,7 @@ export interface DishPhotoProps {
  * beside it. A dish without a photo gets an empty plate with its initials.
  */
 export default function DishPhoto({ name, imageUrl, sizes, eager, className }: DishPhotoProps) {
-  const stock = STOCK_PHOTOS[name.trim().toLowerCase()];
+  const stock = stockPhoto(name);
   const frame = `${styles.frame} ${className ?? ""}`;
 
   if (imageUrl) {

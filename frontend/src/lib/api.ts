@@ -71,9 +71,12 @@ export async function download(path: string, filename: string): Promise<void> {
 
 /** Loads a path, and loads it again every few milliseconds if asked to. */
 export function useLoad<T>(path: string | null, every?: number) {
-  const [state, setState] = useState<{ path: string | null; data?: T; error?: string }>({
-    path: null,
-  });
+  const [state, setState] = useState<{
+    path: string | null;
+    data?: T;
+    error?: string;
+    missing?: boolean;
+  }>({ path: null });
   const latest = useRef(path);
 
   const reload = useCallback(async () => {
@@ -88,6 +91,7 @@ export function useLoad<T>(path: string | null, every?: number) {
         path,
         data: old.path === path ? old.data : undefined,
         error: messageOf(error),
+        missing: error instanceof ApiError && error.status === 404,
       }));
     }
   }, [path]);
@@ -108,10 +112,12 @@ export function useLoad<T>(path: string | null, every?: number) {
     [],
   );
 
-  const current = state.path === path ? state : { data: undefined, error: undefined };
+  const current = state.path === path ? state : { path };
   return {
     data: current.data,
     error: current.error,
+    /** The API answered that there is no such thing. */
+    missing: current.missing ?? false,
     loading: current.data === undefined && !current.error,
     reload,
     update,
