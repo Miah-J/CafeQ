@@ -4,7 +4,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { EntityManager, Not, Repository } from 'typeorm';
 import { Menu } from './entities/menu.entity';
 import { Dish } from './entities/dish.entity';
 import { OrderItem } from '../orders/entities/order-item.entity';
@@ -145,7 +145,11 @@ export class MenusService {
       throw new NotFoundException(`Menu with ID ${menuId} not found`);
     }
 
-    await this.menuRepository.update({ isActive: true }, { isActive: false });
+    // A menu that is published again stays active, or orders would be refused.
+    await this.menuRepository.update(
+      { isActive: true, id: Not(menuId) },
+      { isActive: false },
+    );
 
     menu.isActive = true;
     const savedMenu = await this.menuRepository.save(menu);
