@@ -17,11 +17,14 @@ export default function Sheet({
 
   useEffect(() => {
     const element = dialog.current;
+    const opener = document.activeElement;
     element?.showModal();
     document.documentElement.style.overflow = "hidden";
     return () => {
       document.documentElement.style.overflow = "";
       element?.close();
+      // The dialog is already off the page, so the browser cannot do this.
+      if (opener instanceof HTMLElement) opener.focus();
     };
   }, []);
 
