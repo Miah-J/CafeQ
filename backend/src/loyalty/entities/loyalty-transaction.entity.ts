@@ -19,7 +19,12 @@ export class LoyaltyTransaction {
   @Column({ name: 'transaction_type', type: 'varchar', length: 50 })
   transactionType: string; // 'EARN', 'REDEEM', 'REFUND_DEDUCT', 'REFUND_RETURN'
 
-  @Column({ name: 'reference_id', type: 'varchar', length: 100, nullable: true })
+  @Column({
+    name: 'reference_id',
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+  })
   referenceId: string;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamp with time zone' })

@@ -174,9 +174,7 @@ export class UsersService {
     );
   }
 
-  async findStudentByNumber(
-    studentNumber: string,
-  ): Promise<PublicUser | null> {
+  async findStudentByNumber(studentNumber: string): Promise<PublicUser | null> {
     const cryptoKey = this.configService.getOrThrow<string>('pgcrypto.key');
     const result = await this.dataSource.query<PublicUser[]>(
       `SELECT u.id, u.email, u.role,

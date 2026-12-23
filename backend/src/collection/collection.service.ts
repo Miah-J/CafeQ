@@ -35,9 +35,7 @@ export class CollectionService {
     });
 
     if (!ref) {
-      throw new NotFoundException(
-        `Reference code ${referenceCode} not found`,
-      );
+      throw new NotFoundException(`Reference code ${referenceCode} not found`);
     }
 
     const order = await this.orderRepository.findOne({
@@ -46,7 +44,9 @@ export class CollectionService {
     });
 
     if (!order) {
-      throw new NotFoundException(`Order for reference code ${referenceCode} not found`);
+      throw new NotFoundException(
+        `Order for reference code ${referenceCode} not found`,
+      );
     }
 
     let studentName = 'Walk-In Customer';
@@ -101,14 +101,21 @@ export class CollectionService {
       const item = order?.items.find((i) => i.id === orderItemId);
 
       if (!order || !item) {
-        throw new NotFoundException(`Order item with ID ${orderItemId} not found`);
+        throw new NotFoundException(
+          `Order item with ID ${orderItemId} not found`,
+        );
       }
 
       if (item.status === 'COLLECTED' || item.status === 'REFUNDED') {
-        throw new BadRequestException(`Item has already been processed with status: ${item.status}`);
+        throw new BadRequestException(
+          `Item has already been processed with status: ${item.status}`,
+        );
       }
 
-      if (order.status !== 'CONFIRMED' && order.status !== 'PARTIALLY_COLLECTED') {
+      if (
+        order.status !== 'CONFIRMED' &&
+        order.status !== 'PARTIALLY_COLLECTED'
+      ) {
         throw new BadRequestException(
           `Order status must be CONFIRMED or PARTIALLY_COLLECTED to collect items. Current status: ${order.status}`,
         );

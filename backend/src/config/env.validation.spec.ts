@@ -21,7 +21,8 @@ describe('validateEnv', () => {
     'WEB_ORIGIN',
     'MPESA_MODE',
   ])('requires %s', (key) =>
-    expect(() => validateEnv({ ...valid, [key]: undefined })).toThrow(key));
+    expect(() => validateEnv({ ...valid, [key]: undefined })).toThrow(key),
+  );
 
   it('treats a blank value as missing', () =>
     expect(() => validateEnv({ ...valid, JWT_SECRET: '  ' })).toThrow(
@@ -32,7 +33,8 @@ describe('validateEnv', () => {
     ['JWT_SECRET', 'your_long_random_jwt_secret_here'],
     ['PGCRYPTO_KEY', 'your_long_random_pgcrypto_key_here'],
   ])('rejects the published placeholder for %s', (key, value) =>
-    expect(() => validateEnv({ ...valid, [key]: value })).toThrow(key));
+    expect(() => validateEnv({ ...valid, [key]: value })).toThrow(key),
+  );
 
   it('rejects a secret shorter than 32 characters', () =>
     expect(() => validateEnv({ ...valid, JWT_SECRET: 'short' })).toThrow(
