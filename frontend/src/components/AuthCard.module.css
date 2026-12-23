@@ -1,0 +1,58 @@
+.page {
+  position: relative;
+  min-height: 100svh;
+  overflow: clip;
+  background: var(--sky);
+}
+.main {
+  position: relative;
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: clamp(8px, 7vh, 72px) 12px 40px;
+}
+.card {
+  display: grid;
+  gap: 18px;
+  width: 100%;
+  max-width: 480px;
+  padding: 26px 18px 18px;
+  border-radius: 32px;
+  background: #fff;
+}
+.card h1 {
+  font-size: 36px;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 20px;
+}
+.bowl {
+  display: none;
+}
+
+@media (min-width: 480px) {
+  .card {
+    padding: 34px 32px 24px;
+  }
+}
+@media (min-width: 900px) {
+  .bowl {
+    display: block;
+    position: absolute;
+    top: 50%;
+    left: calc(50% + 40px);
+    width: min(62vw, 900px);
+    max-width: none;
+    height: auto;
+    transform: translateY(-50%);
+    filter: drop-shadow(0 14px 18px rgba(14, 35, 80, 0.28));
+  }
+}
+@media (max-width: 899px) {
+  .card {
+    margin: 0 auto;
+  }
+}
