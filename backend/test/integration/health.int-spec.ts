@@ -14,6 +14,10 @@ describe('health', () => {
     expect(res.body).toEqual({ status: 'ok' });
   });
 
+  it('has no placeholder page at the root', async () => {
+    await h.get('/').expect(404);
+  });
+
   it('is ready with PostgreSQL and Redis', async () => {
     const res = await h.get('/health/ready').expect(200);
     expect(res.body).toEqual({
