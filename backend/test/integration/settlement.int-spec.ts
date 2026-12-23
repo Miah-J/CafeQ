@@ -157,6 +157,49 @@ describe('settling payments', () => {
     });
   });
 
+  describe('an order that is already paid', () => {
+    const paidOrder = async () => {
+      const dish = await h.dish({ price: 250, portions: 5 });
+      const order = await h.order(alice.token, dish.id);
+      await h
+        .post(
+          '/payments/pay',
+          { orderId: order.id, method: 'MPESA', useWallet: false },
+          alice.token,
+        )
+        .expect(201);
+      const { id } = await latest();
+      await Promise.all([
+        settlement.settle(id, { state: 'PAID' }),
+        settlement.settle(id, { state: 'PAID' }),
+      ]);
+      return id;
+    };
+    const expectPaidOnce = async () => {
+      expect(await balance()).toBe(0);
+      expect(await h.db.query('SELECT 1 FROM wallet_entries')).toEqual([]);
+      expect(await h.db.query('SELECT kind, status FROM payments')).toEqual([
+        { kind: 'ORDER', status: 'COMPLETED' },
+      ]);
+      expect(await h.db.query('SELECT status FROM orders')).toEqual([
+        { status: 'CONFIRMED' },
+      ]);
+    };
+
+    it('is not credited to the wallet as well', async () => {
+      const id = await paidOrder();
+      await expectPaidOnce();
+      await settlement.settle(id, { state: 'PAID' });
+      await expectPaidOnce();
+    });
+
+    it('stays paid when a failure is reported later', async () => {
+      const id = await paidOrder();
+      await settlement.settle(id, { state: 'FAILED', reason: 'Timed out' });
+      await expectPaidOnce();
+    });
+  });
+
   describe('counter orders', () => {
     const sell = async (body: object) => {
       const cashier = await h.staff('Cashier');
