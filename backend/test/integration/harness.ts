@@ -17,6 +17,8 @@ import { RedisService } from '../../src/db/redis.service';
 import { MenusService } from '../../src/menus/menus.service';
 import {
   PaymentProvider,
+  PaymentRefusedError,
+  PaymentRequest,
   ProviderState,
 } from '../../src/payments/providers/payment-provider';
 import { WalletService } from '../../src/payments/wallet.service';
@@ -36,6 +38,9 @@ export interface Account {
 export class FakeProvider extends PaymentProvider {
   private readonly states = new Map<string, ProviderState>();
   private failNext = false;
+  private loseNext = false;
+  /** The secret part of the callback address of the last payment. */
+  callbackKey = '';
 
   set(checkoutRequestId: string, state: ProviderState): void {
     this.states.set(checkoutRequestId, state);
@@ -45,10 +50,20 @@ export class FakeProvider extends PaymentProvider {
     this.failNext = true;
   }
 
-  initiate(): Promise<{ checkoutRequestId: string }> {
+  /** The prompt is sent, but we never hear its id. */
+  loseNextReply(): void {
+    this.loseNext = true;
+  }
+
+  initiate(request: PaymentRequest): Promise<{ checkoutRequestId: string }> {
+    this.callbackKey = request.callbackKey;
     if (this.failNext) {
       this.failNext = false;
-      return Promise.reject(new Error('M-Pesa is down'));
+      return Promise.reject(new PaymentRefusedError('M-Pesa is down'));
+    }
+    if (this.loseNext) {
+      this.loseNext = false;
+      return Promise.reject(new Error('The operation timed out'));
     }
     return Promise.resolve({ checkoutRequestId: `ws_CO_${randomUUID()}` });
   }

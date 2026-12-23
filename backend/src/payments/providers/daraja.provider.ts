@@ -1,12 +1,8 @@
-import {
-  BadGatewayException,
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   PaymentProvider,
+  PaymentRefusedError,
   PaymentRequest,
   ProviderState,
 } from './payment-provider';
@@ -47,6 +43,11 @@ export class DarajaProvider extends PaymentProvider {
   async initiate(
     request: PaymentRequest,
   ): Promise<{ checkoutRequestId: string }> {
+    // Nothing is sent without a token, so failing here is a refusal.
+    await this.accessToken().catch((error: Error) => {
+      this.logger.error(`Daraja sign-in failed: ${error.message}`);
+      throw new PaymentRefusedError('M-Pesa is unavailable');
+    });
     const res = await this.post('/mpesa/stkpush/v1/processrequest', {
       ...this.credentials(),
       TransactionType: 'CustomerPayBillOnline',
@@ -54,18 +55,24 @@ export class DarajaProvider extends PaymentProvider {
       PartyA: request.phone,
       PartyB: this.setting('shortcode'),
       PhoneNumber: request.phone,
-      CallBackURL: this.setting('callbackUrl'),
+      CallBackURL: `${this.setting('callbackUrl').replace(/\/+$/, '')}/${request.callbackKey}`,
       AccountReference: request.reference.slice(0, 12),
       TransactionDesc: 'CafeQ',
     });
     const reply = (await res.json().catch(() => ({}))) as {
       CheckoutRequestID?: string;
+      ResponseCode?: string;
+      errorCode?: string;
     };
-    if (!res.ok || !reply.CheckoutRequestID) {
-      this.logger.error(`STK push refused with status ${res.status}`);
-      throw new BadGatewayException('M-Pesa did not accept the request');
+    if (res.ok && reply.CheckoutRequestID) {
+      return { checkoutRequestId: reply.CheckoutRequestID };
     }
-    return { checkoutRequestId: reply.CheckoutRequestID };
+    const code = reply.errorCode ?? reply.ResponseCode;
+    this.logger.error(`STK push failed: status ${res.status}, code ${code}`);
+    if (code || (res.status >= 400 && res.status < 500)) {
+      throw new PaymentRefusedError('M-Pesa did not accept the request');
+    }
+    throw new Error('M-Pesa gave no clear answer');
   }
 
   async query(checkoutRequestId: string): Promise<ProviderState> {
@@ -121,10 +128,7 @@ export class DarajaProvider extends PaymentProvider {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       },
     );
-    if (!res.ok) {
-      this.logger.error(`Daraja sign-in failed with status ${res.status}`);
-      throw new ServiceUnavailableException('M-Pesa is unavailable');
-    }
+    if (!res.ok) throw new Error(`status ${res.status}`);
     const reply = (await res.json()) as {
       access_token: string;
       expires_in: string | number;

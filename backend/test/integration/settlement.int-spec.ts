@@ -192,4 +192,53 @@ describe('settling payments', () => {
       expect(await menus.reservePortions(dish.id, 5)).toBe(0);
     });
   });
+
+  describe('when the reply to a prompt is lost', () => {
+    const payment = async () => {
+      const [row] = await h.db.query<PaymentRow[]>('SELECT * FROM payments');
+      return row;
+    };
+    const loseReply = async () => {
+      h.provider.loseNextReply();
+      await topUp(100).expect(201);
+      await settlement.confirmPending();
+      expect((await payment()).status).toBe('PENDING');
+      h.provider.set('ws_CO_lost', { state: 'PAID' });
+    };
+
+    it('finds the payment through its callback address', async () => {
+      await loseReply();
+      const path = `/payments/mpesa/callback/${h.provider.callbackKey}`;
+      await h.post(path, successBody('ws_CO_lost')).expect(200);
+      await h.post(path, successBody('ws_CO_lost')).expect(200);
+      expect(await payment()).toMatchObject({
+        status: 'COMPLETED',
+        checkout_request_id: 'ws_CO_lost',
+      });
+      expect(await balance()).toBe(100);
+    });
+
+    it('ignores an address that was not made by us', async () => {
+      await loseReply();
+      const { id } = await payment();
+      for (const key of [id, `${id}.${'0'.repeat(64)}`, 'x']) {
+        await h
+          .post(`/payments/mpesa/callback/${key}`, successBody('ws_CO_lost'))
+          .expect(200);
+      }
+      expect(await payment()).toMatchObject({
+        status: 'PENDING',
+        checkout_request_id: null,
+      });
+    });
+
+    it('gives up after a day', async () => {
+      await loseReply();
+      await h.db.query(
+        "UPDATE payments SET created_at = NOW() - INTERVAL '25 hours'",
+      );
+      await settlement.confirmPending();
+      expect((await payment()).status).toBe('FAILED');
+    });
+  });
 });

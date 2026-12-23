@@ -5,8 +5,9 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
 import { Payment } from './entities/payment.entity';
 import { Wallet } from './entities/wallet.entity';
 import { Order } from '../orders/entities/order.entity';
@@ -15,7 +16,11 @@ import { PublicUser, UsersService } from '../users/users.service';
 import { lockOrder } from '../orders/order-lock';
 import { canReadOrder } from '../orders/order-access';
 import { ReferenceService } from '../orders/reference.service';
-import { PaymentProvider } from './providers/payment-provider';
+import { callbackKeyOf, paymentIdOf } from './callback-key';
+import {
+  PaymentProvider,
+  PaymentRefusedError,
+} from './providers/payment-provider';
 import { SettlementService } from './settlement.service';
 import { WalletService } from './wallet.service';
 
@@ -51,6 +56,7 @@ export class PaymentsService {
     private readonly settlement: SettlementService,
     private readonly wallet: WalletService,
     private readonly dataSource: DataSource,
+    private readonly config: ConfigService,
   ) {}
 
   private formatPhoneNumber(phone: string): string {
@@ -205,26 +211,40 @@ export class PaymentsService {
       await this.requestMoney(payment, phone!);
       return { payment };
     }
-    await confirmed!.afterCommit();
-    return { referenceCode: confirmed!.referenceCode };
+    await confirmed.afterCommit();
+    return { referenceCode: confirmed.referenceCode };
   }
 
-  /** A payment that cannot start fails at once, which gives everything back. */
+  /**
+   * A refused payment fails at once, which gives everything back. Without a
+   * clear answer it stays pending: the callback says what became of it.
+   */
   private async requestMoney(payment: Payment, phone: string): Promise<void> {
     try {
       const { checkoutRequestId } = await this.provider.initiate({
         phone,
         amount: Number(payment.amount),
         reference: payment.orderId ?? 'TOPUP',
+        callbackKey: callbackKeyOf(payment.id, this.callbackSecret()),
       });
       await this.paymentRepository.update(payment.id, { checkoutRequestId });
     } catch (error) {
+      if (!(error instanceof PaymentRefusedError)) {
+        this.logger.warn(
+          `No clear answer for payment ${payment.id}: ${(error as Error).message}`,
+        );
+        return;
+      }
       await this.settlement.settle(payment.id, {
         state: 'FAILED',
         reason: 'The payment could not be started',
       });
       throw error;
     }
+  }
+
+  private callbackSecret(): string {
+    return this.config.getOrThrow<string>('jwt.secret');
   }
 
   private async phoneOf(userId: string): Promise<string> {
@@ -241,16 +261,19 @@ export class PaymentsService {
    * Anyone can post here, so a callback only says which payment to look at.
    * What happened to it is asked from the provider.
    */
-  async handleCallback(payload: MpesaCallbackPayload): Promise<void> {
+  async handleCallback(
+    payload: MpesaCallbackPayload,
+    key?: string,
+  ): Promise<void> {
     const callback = payload?.Body?.stkCallback;
     const checkoutRequestId = callback?.CheckoutRequestID;
     if (typeof checkoutRequestId !== 'string' || !checkoutRequestId) {
       this.logger.warn('Ignored a malformed M-Pesa callback');
       return;
     }
-    const payment = await this.paymentRepository.findOneBy({
-      checkoutRequestId,
-    });
+    const payment =
+      (await this.paymentRepository.findOneBy({ checkoutRequestId })) ??
+      (await this.adoptCheckout(checkoutRequestId, key));
     if (!payment) {
       // Kept in the log so money we lost track of can be traced by hand.
       const id = JSON.stringify(checkoutRequestId.slice(0, 100));
@@ -268,6 +291,20 @@ export class PaymentsService {
         ? receipt
         : undefined,
     );
+  }
+
+  /** Finds the payment whose checkout id never reached us. */
+  private async adoptCheckout(
+    checkoutRequestId: string,
+    key?: string,
+  ): Promise<Payment | null> {
+    const id = key ? paymentIdOf(key, this.callbackSecret()) : null;
+    if (!id) return null;
+    const { affected } = await this.paymentRepository.update(
+      { id, status: 'PENDING', checkoutRequestId: IsNull() },
+      { checkoutRequestId },
+    );
+    return affected ? this.paymentRepository.findOneBy({ id }) : null;
   }
 
   async getPaymentStatus(
