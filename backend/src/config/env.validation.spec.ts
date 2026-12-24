@@ -72,6 +72,45 @@ describe('validateEnv', () => {
     );
   });
 
+  it('shows the API docs in production only when asked', () => {
+    const production = {
+      ...valid,
+      NODE_ENV: 'production',
+      SMTP_URL: 'smtp://mail',
+    };
+    expect(validateEnv(valid).API_DOCS).toBe(true);
+    expect(validateEnv(production).API_DOCS).toBe(false);
+    expect(validateEnv({ ...production, API_DOCS: 'true' }).API_DOCS).toBe(
+      true,
+    );
+    expect(validateEnv({ ...valid, API_DOCS: 'false' }).API_DOCS).toBe(false);
+    expect(() => validateEnv({ ...valid, API_DOCS: 'yes' })).toThrow(
+      'API_DOCS',
+    );
+  });
+
+  it('trusts no proxy unless TRUSTED_PROXIES says how many', () => {
+    expect(validateEnv(valid).TRUSTED_PROXIES).toBe(0);
+    expect(validateEnv({ ...valid, TRUSTED_PROXIES: '' }).TRUSTED_PROXIES).toBe(
+      0,
+    );
+    expect(
+      validateEnv({ ...valid, TRUSTED_PROXIES: '2' }).TRUSTED_PROXIES,
+    ).toBe(2);
+    for (const value of ['true', '-1', '1.5', '1e1', '11', '10.0.0.1']) {
+      expect(() => validateEnv({ ...valid, TRUSTED_PROXIES: value })).toThrow(
+        'TRUSTED_PROXIES must be a whole number from 0 to 10',
+      );
+    }
+  });
+
+  it('takes an optional SENTRY_DSN', () => {
+    expect(validateEnv(valid).SENTRY_DSN).toBeUndefined();
+    expect(() => validateEnv({ ...valid, SENTRY_DSN: 'on' })).toThrow(
+      'SENTRY_DSN',
+    );
+  });
+
   it('reduces WEB_ORIGIN to an origin', () =>
     expect(
       validateEnv({ ...valid, WEB_ORIGIN: 'https://cafeq.test/' }).WEB_ORIGIN,

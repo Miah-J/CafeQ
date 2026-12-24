@@ -23,6 +23,7 @@ import { canReadOrder } from './order-access';
 import { PaymentsService } from '../payments/payments.service';
 import { SettlementService } from '../payments/settlement.service';
 import { LoyaltyService } from '../loyalty/loyalty.service';
+import { checkUnpaidPortions, lockCustomer } from './unpaid-limit';
 
 type NewItem = Pick<OrderItem, 'dishId' | 'quantity' | 'unitPrice'>;
 
@@ -45,8 +46,17 @@ export class OrdersService {
 
   async createOrder(userId: string, dto: CreateOrderDto): Promise<Order> {
     const points = dto.pointsToRedeem ?? 0;
+    const portions = (dto.items ?? []).reduce(
+      (sum, item) => sum + item.quantity,
+      0,
+    );
+    // Refused here already, so that no portions are taken off the menu.
+    await checkUnpaidPortions(this.dataSource, userId, portions);
     return this.withPortions(dto.items, (items, total) =>
       this.dataSource.transaction(async (manager) => {
+        // Locked first, so orders sent at once are counted one by one.
+        await lockCustomer(manager, userId);
+        await checkUnpaidPortions(manager, userId, portions);
         if (points > 0) {
           await this.loyaltyService.checkRedemptionEligibility(
             userId,

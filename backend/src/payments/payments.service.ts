@@ -282,14 +282,34 @@ export class PaymentsService {
     }
 
     const items = callback?.CallbackMetadata?.Item;
-    const receipt = Array.isArray(items)
+    const value = Array.isArray(items)
       ? items.find((item) => item?.Name === 'MpesaReceiptNumber')?.Value
       : undefined;
-    await this.settlement.confirm(
-      payment.id,
-      typeof receipt === 'string' && /^[A-Z0-9]{8,12}$/.test(receipt)
-        ? receipt
-        : undefined,
+    const receipt =
+      typeof value === 'string' && /^[A-Z0-9]{8,12}$/.test(value)
+        ? value
+        : undefined;
+    await this.settlement.confirm(payment.id, receipt);
+    if (
+      receipt &&
+      key &&
+      paymentIdOf(key, this.callbackSecret()) === payment.id
+    ) {
+      await this.keepLateReceipt(payment.id, receipt);
+    }
+  }
+
+  /**
+   * The regular check may have settled the payment before its callback came.
+   * Only a callback to the payment's own secret address gets here, because the
+   * provider is not asked again. No money depends on the receipt.
+   */
+  private async keepLateReceipt(id: string, receipt: string): Promise<void> {
+    await this.paymentRepository.query(
+      `UPDATE payments SET receipt_number = $2
+       WHERE id = $1 AND method = 'MPESA' AND status = 'COMPLETED'
+         AND receipt_number IS NULL`,
+      [id, receipt],
     );
   }
 

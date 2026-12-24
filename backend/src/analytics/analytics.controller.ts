@@ -18,6 +18,7 @@ import { AnalyticsService } from './analytics.service';
 import type { Granularity } from './analytics.service';
 import { toCsv } from './csv';
 import { CreateAcademicEventDto } from './dto/academic-event.dto';
+import { OrderPageDto, OrderPageQueryDto } from './dto/order-records.dto';
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 
@@ -42,9 +43,12 @@ export class AnalyticsController {
     return { alerts: await this.analytics.getLowStock() };
   }
 
+  /** One page of orders, newest first. */
   @Get('records')
-  getOrderRecords() {
-    return this.analytics.getOrderRecords();
+  getOrderRecords(
+    @Query() { page, pageSize }: OrderPageQueryDto,
+  ): Promise<OrderPageDto> {
+    return this.analytics.getOrderPage(page, pageSize);
   }
 
   @Get('dashboard')
@@ -87,6 +91,7 @@ export class AnalyticsController {
     };
   }
 
+  /** Every order in the range, or every order there is. */
   @Get('export-csv')
   @Header('Content-Type', 'text/csv')
   @Header('Content-Disposition', 'attachment; filename=cafeq_orders.csv')
@@ -94,10 +99,10 @@ export class AnalyticsController {
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
   ): Promise<string> {
-    const records = await this.analytics.getOrderRecords(
-      parseDate(startDate),
-      parseDate(endDate),
-    );
+    const records = await this.analytics.getOrderRecords({
+      start: parseDate(startDate),
+      end: parseDate(endDate),
+    });
     return toCsv(
       [
         'Order ID',

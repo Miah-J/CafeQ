@@ -139,9 +139,10 @@ describe('analytics', () => {
       expect.objectContaining({ orderCount: 1, revenue: 250 }),
     ]);
     const res = await h.get('/analytics/records', admin.token).expect(200);
-    expect(res.body).toEqual([
-      expect.objectContaining({ paymentMethod: 'MPESA + WALLET' }),
-    ]);
+    expect(res.body).toMatchObject({
+      records: [{ paymentMethod: 'MPESA + WALLET' }],
+      total: 1,
+    });
   });
 
   it('reports only recorded failure reasons', async () => {
@@ -225,6 +226,68 @@ describe('analytics', () => {
     const res = await h.get('/analytics/low-stock', admin.token).expect(200);
     expect(res.body).toEqual({ alerts: [] });
   });
+
+  /** Saves orders that were all placed at the same moment. */
+  const addOrders = (count: number) =>
+    h.db.query(
+      `INSERT INTO orders (total_amount, status, created_at)
+       SELECT 100, 'COLLECTED', '2026-03-02T10:00:00Z'
+       FROM generate_series(1, $1::int)`,
+      [count],
+    );
+  const records = async (query = '') => {
+    const res = await h
+      .get(`/analytics/records${query}`, admin.token)
+      .expect(200);
+    return res.body as {
+      records: Array<{ orderId: string }>;
+      total: number;
+      page: number;
+      pageSize: number;
+    };
+  };
+
+  it('pages through every order once', async () => {
+    await addOrders(5);
+    const ids: string[] = [];
+    for (const page of [1, 2, 3]) {
+      const result = await records(`?page=${page}&pageSize=2`);
+      expect(result).toMatchObject({ total: 5, page, pageSize: 2 });
+      ids.push(...result.records.map(({ orderId }) => orderId));
+    }
+    expect(ids).toHaveLength(5);
+    expect(new Set(ids).size).toBe(5);
+    expect(await records('?page=4&pageSize=2')).toMatchObject({
+      records: [],
+      total: 5,
+    });
+  });
+
+  it('puts the newest order first', async () => {
+    await addOrders(1);
+    const { order } = await paidOrder();
+    expect((await records()).records[0].orderId).toBe(order.id);
+  });
+
+  it('returns 50 orders unless asked, but exports them all', async () => {
+    await addOrders(120);
+    const result = await records();
+    expect(result.records).toHaveLength(50);
+    expect(result).toMatchObject({ total: 120, page: 1, pageSize: 50 });
+
+    const range = 'startDate=2026-03-02T00:00:00Z&endDate=2026-03-03T00:00:00Z';
+    for (const query of ['', `?${range}`]) {
+      const res = await h
+        .get(`/analytics/export-csv${query}`, admin.token)
+        .expect(200);
+      expect(res.text.trim().split('\n')).toHaveLength(121);
+    }
+  });
+
+  it.each(['page=0', 'page=x', 'page=1.5', 'pageSize=0', 'pageSize=101'])(
+    'refuses %s',
+    (query) => h.get(`/analytics/records?${query}`, admin.token).expect(400),
+  );
 
   it('exports one line per order without formulas', async () => {
     const { order } = await paidOrder();

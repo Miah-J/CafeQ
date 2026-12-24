@@ -3,23 +3,13 @@ import { DataSource } from 'typeorm';
 import { Menu } from '../menus/entities/menu.entity';
 import { StockService } from '../menus/stock.service';
 import { CreateAcademicEventDto } from './dto/academic-event.dto';
+import { OrderPageDto, OrderRecordDto } from './dto/order-records.dto';
 
 export type Granularity = 'daily' | 'weekly' | 'monthly';
 
 export interface Slice {
   name: string;
   value: number;
-}
-
-export interface OrderRecord {
-  orderId: string;
-  userId: string;
-  totalAmount: number;
-  status: string;
-  pointsRedeemed: number;
-  paymentMethod: string;
-  transactionReference: string;
-  createdAt: Date;
 }
 
 const LOW_STOCK = 15;
@@ -117,9 +107,30 @@ export class AnalyticsService {
       .sort((a, b) => since(b) - since(a));
   }
 
+  async getOrderPage(page: number, pageSize: number): Promise<OrderPageDto> {
+    const [records, [{ total }]] = await Promise.all([
+      this.getOrderRecords({ limit: pageSize, offset: (page - 1) * pageSize }),
+      this.db.query<[{ total: number }]>(
+        'SELECT COUNT(*)::int AS total FROM orders',
+      ),
+    ]);
+    return { records, total, page, pageSize };
+  }
+
   /** One row per order, however many payments it took. */
-  getOrderRecords(start?: Date, end?: Date): Promise<OrderRecord[]> {
-    return this.db.query<OrderRecord[]>(
+  getOrderRecords({
+    start,
+    end,
+    limit,
+    offset = 0,
+  }: {
+    start?: Date;
+    end?: Date;
+    /** Every order when left out. */
+    limit?: number;
+    offset?: number;
+  } = {}): Promise<OrderRecordDto[]> {
+    return this.db.query<OrderRecordDto[]>(
       `SELECT o.id AS "orderId",
               COALESCE(o.user_id::text, 'Walk-In') AS "userId",
               o.total_amount::float AS "totalAmount",
@@ -128,20 +139,23 @@ export class AnalyticsService {
               COALESCE(p.methods, 'N/A') AS "paymentMethod",
               COALESCE(p.refs, 'N/A') AS "transactionReference",
               o.created_at AS "createdAt"
-       FROM orders o
-       LEFT JOIN (
-         SELECT order_id,
-                string_agg(DISTINCT method, ' + ' ORDER BY method) AS methods,
+       FROM (
+         SELECT * FROM orders
+         WHERE ($1::timestamptz IS NULL OR created_at >= $1)
+           AND ($2::timestamptz IS NULL OR created_at <= $2)
+         -- The id settles the order of rows saved at the same moment.
+         ORDER BY created_at DESC, id DESC
+         LIMIT $3 OFFSET $4
+       ) o
+       LEFT JOIN LATERAL (
+         SELECT string_agg(DISTINCT method, ' + ' ORDER BY method) AS methods,
                 string_agg(COALESCE(receipt_number, transaction_reference),
                            ' + ') AS refs
          FROM payments
-         WHERE kind = 'ORDER' AND status <> 'FAILED'
-         GROUP BY order_id
-       ) p ON p.order_id = o.id
-       WHERE ($1::timestamptz IS NULL OR o.created_at >= $1)
-         AND ($2::timestamptz IS NULL OR o.created_at <= $2)
-       ORDER BY o.created_at DESC`,
-      [start ?? null, end ?? null],
+         WHERE order_id = o.id AND kind = 'ORDER' AND status <> 'FAILED'
+       ) p ON true
+       ORDER BY o.created_at DESC, o.id DESC`,
+      [start ?? null, end ?? null, limit ?? null, offset],
     );
   }
 

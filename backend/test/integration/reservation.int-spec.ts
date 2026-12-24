@@ -299,4 +299,75 @@ describe('portion reservations', () => {
       await buy(s, dish.id).expect(400);
     });
   });
+
+  describe('limit on unpaid portions', () => {
+    const place = (s: Account, dishId: string, quantity: number) =>
+      h.post('/orders', { items: [{ dishId, quantity }] }, s.token);
+
+    it('refuses one order above the limit and keeps no portions', async () => {
+      const s = await h.student();
+      const dish = await h.dish({ price: 250, portions: 50 });
+      const res = await place(s, dish.id, 11).expect(409);
+      expect((res.body as { message: string }).message).toBe(
+        'You can hold up to 10 unpaid portions at a time. Please order fewer.',
+      );
+      expect(await remaining(dish.id)).toBe(50);
+    });
+
+    it('counts all dishes and all unpaid orders together', async () => {
+      const s = await h.student();
+      const a = await h.dish({ price: 250, portions: 50 });
+      const b = await h.dish({ price: 100, portions: 50 });
+      await h.order(s.token, a.id, 6);
+      const res = await place(s, b.id, 5).expect(409);
+      expect((res.body as { message: string }).message).toBe(
+        'You have 6 unpaid portions and can hold up to 10. Pay for them first, or try again in a few minutes.',
+      );
+      await place(s, b.id, 4).expect(201);
+      expect(await remaining(b.id)).toBe(46);
+    });
+
+    it('holds when one student sends 30 orders at once', async () => {
+      const s = await h.student();
+      const dish = await h.dish({ price: 250, portions: 50 });
+      const res = await Promise.all(
+        Array.from({ length: 30 }, () => place(s, dish.id, 1)),
+      );
+      expect(res.filter((r) => r.status === 201)).toHaveLength(10);
+      expect(res.filter((r) => r.status === 409)).toHaveLength(20);
+      expect(await remaining(dish.id)).toBe(40);
+    });
+
+    it('forgets orders that were paid or expired', async () => {
+      const s = await h.student({ balance: 1000 });
+      const dish = await h.dish({ price: 100, portions: 50 });
+      const paid = await h.order(s.token, dish.id, 10);
+      await pay(s, paid.id, 'WALLET');
+      await h.order(s.token, dish.id, 10);
+      await place(s, dish.id, 1).expect(409);
+      await expiry.expireStale(minutesFromNow(11));
+      await place(s, dish.id, 10).expect(201);
+    });
+
+    it('does not apply to counter sales', async () => {
+      const s = await h.student();
+      const cashier = await h.staff('Cashier');
+      const dish = await h.dish({ price: 100, portions: 100 });
+      const sell = (paymentMethod: string) =>
+        h.post(
+          '/orders/cashier',
+          {
+            paymentMethod,
+            studentNumber: s.studentNumber,
+            items: [{ dishId: dish.id, quantity: 12 }],
+          },
+          cashier.token,
+        );
+      await sell('MPESA').expect(201);
+      // The open counter sale takes nothing from the student's own limit.
+      await place(s, dish.id, 10).expect(201);
+      await sell('CASH').expect(201);
+      await sell('MPESA').expect(201);
+    });
+  });
 });

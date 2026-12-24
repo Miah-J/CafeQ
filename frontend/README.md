@@ -1,36 +1,64 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CafeQ web app
 
-## Getting Started
+The pages for students, the kitchen, the counter, the till and admins. Built with
+Next.js 16, React 19, CSS Modules and Tailwind CSS 4. To set up the whole project,
+follow the [main README](../README.md#run-it-locally).
 
-First, run the development server:
+## Run it
+
+Start the API first, then:
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. The app looks for the API at `http://localhost:3001`. To use
+another address, set `NEXT_PUBLIC_API_URL` before you start or build the app.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Command | Does |
+|---|---|
+| `npm run dev` | Starts the app and reloads it as you edit |
+| `npm run build` | Builds the app for production |
+| `npm start` | Serves the last build |
+| `npm run lint` | Checks the code with ESLint |
+| `npm run test:e2e` | Runs the browser tests |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Browser tests
 
-## Learn More
+The tests in `e2e/` use Playwright to click through the app against the real API, with
+PostgreSQL and Redis in Docker and simulated M-Pesa. You need Docker running, the
+backend's packages installed, and a browser for Playwright:
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+npm install --prefix ../backend
+npx playwright install --only-shell chromium
+npm run test:e2e
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Each run builds both apps, starts its own containers and removes them at the end. It
+uses ports 3500 to 3503 and ignores your `.env`. Options after `--` go to Playwright:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm run test:e2e -- --no-build          # reuse the last builds
+npm run test:e2e -- ordering            # only e2e/ordering.spec.ts
+npx playwright show-report              # open the last report
+```
 
-## Deploy on Vercel
+A failed test keeps a trace, which the report can replay step by step. The tests leave a
+build that points at their own API, so run `npm run build` again before `npm start`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+| File | Covers |
+|---|---|
+| `ordering.spec.ts` | Sign-in, split payments, declined payments and the last portion |
+| `staff.spec.ts` | Kitchen, counter and till |
+| `admin.spec.ts` | Menus and refunds |
+| `access.spec.ts` | Pages closed to other roles and to visitors |
+| `accessibility.spec.ts` | WCAG A and AA rules that axe can check, on phone and desktop |
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Folders
+
+- `src/app/` has one folder per page.
+- `src/components/` has the parts that pages share.
+- `src/lib/` has the API client, session, cart and live updates.
+- `public/photos/` has the dish photos. See the [credits](public/photos/CREDITS.md).

@@ -2,8 +2,6 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
-import { AppController } from './app.controller';
-import { AppService } from './app.service';
 import { DbModule } from './db/db.module';
 import { UsersModule } from './users/users.module';
 import { AuthModule } from './auth/auth.module';
@@ -15,6 +13,7 @@ import { KitchenModule } from './kitchen/kitchen.module';
 import { RefundModule } from './refund/refund.module';
 import { LoyaltyModule } from './loyalty/loyalty.module';
 import { AnalyticsModule } from './analytics/analytics.module';
+import { HealthModule } from './health/health.module';
 import configuration from './config/configuration';
 import { validateEnv } from './config/env.validation';
 
@@ -42,8 +41,7 @@ import { validateEnv } from './config/env.validation';
     RefundModule,
     LoyaltyModule,
     AnalyticsModule,
+    HealthModule,
   ],
-  controllers: [AppController],
-  providers: [AppService],
 })
 export class AppModule {}

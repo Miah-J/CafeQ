@@ -164,7 +164,8 @@ return redis.call('DECRBY', KEYS[1], ARGV[1])
 transaction that saves an order also locks the dish and counts the portions in saved orders. If
 Redis was too generous, the order is still refused.
 
-An unpaid order holds its portions for 10 minutes, or up to 30 while an M-Pesa prompt is open.
+An unpaid order holds its portions for 10 minutes, or up to 30 while an M-Pesa prompt is open. One
+person can hold at most 10 unpaid portions, so nobody can empty the menu without paying.
 
 The integration test sends 300 students' orders for 50 plates and expects exactly 50 sales. Other
 tests wipe Redis, or bring it back with an old count, and expect the same result.
@@ -233,6 +234,7 @@ Code: [`analytics.service.ts`](backend/src/analytics/analytics.service.ts)
 | Passwords | Hashed with bcrypt and never returned by the API |
 | Verification codes | Created with a secure random generator, valid for 10 minutes, locked after 5 wrong guesses |
 | Rate limits | 10 requests a minute per IP address on each public sign-in, sign-up and password route |
+| Logs | Each request has an ID. Passwords, tokens, codes and contact details are removed before anything is written |
 | Personal data | Names and phone numbers are encrypted in PostgreSQL with `pgcrypto` |
 | Audit log | Database triggers record changes to users and payments, without names, phone numbers or password hashes |
 | Uploads | JPEG, PNG and WebP up to 5 MB, identified by their content instead of their name |
@@ -280,7 +282,7 @@ flowchart LR
 
 | Job | Runs | Does |
 |---|---|---|
-| Confirm payments | Every 5 seconds | Asks M-Pesa about open payments. Older ones are checked once a minute |
+| Confirm payments | Every 5 seconds | Asks M-Pesa about open payments. Older ones are checked once a minute, then once an hour after a day |
 | Expire orders | Every minute | Cancels unpaid orders and puts their portions back on sale |
 | Refund | 23:59 Nairobi time | Refunds paid dishes that weren't collected |
 
@@ -296,7 +298,8 @@ flowchart LR
 | Live updates | Socket.IO | Stock and collection changes without refreshing |
 | Payments | Safaricom Daraja | M-Pesa prompts (STK Push) and status checks |
 | Messages | Nodemailer, KenyaSMS | Codes, reset links and payment confirmations |
-| Tests | Jest, Supertest, Testcontainers | Integration tests against real PostgreSQL and Redis |
+| API docs | OpenAPI (Swagger) | Generated from the code, so they match it |
+| Tests | Jest, Supertest, Testcontainers, Playwright, axe | API and browser tests against real PostgreSQL and Redis |
 
 ### Data model
 
@@ -346,33 +349,63 @@ erDiagram
 
 ## Tests
 
-**227 tests: 124 unit and 103 integration.** Integration tests start real PostgreSQL and Redis
-containers, build the schema with the same migrations, and call the real API. GitHub runs both sets on every
-pull request and every push to `main`.
+**349 tests: 172 unit, 154 integration and 23 in a real browser.** Integration tests start real
+PostgreSQL and Redis containers, build the schema with the same migrations, and call the real API.
+GitHub runs all three sets on every pull request and every push to `main`.
 
-| Integration suite | Tests | Examples of what it proves |
+| Integration tests | Tests | Examples of what they prove |
 |---|---:|---|
-| Reservations | 18 | 300 students buy exactly 50 plates; an old Redis count can't oversell |
-| Analytics | 18 | A split payment counts once; refunds are subtracted |
-| Access | 16 | Other people's orders stay hidden; fake images are refused |
-| Settlement | 15 | A forged callback changes nothing; ten confirmations credit one top-up |
+| Reservations and old menus | 31 | 300 students buy exactly 50 plates; an old Redis count can't oversell; a replaced menu can't be ordered from |
+| Analytics | 26 | A split payment counts once; refunds are subtracted |
+| Settlement | 23 | A forged callback changes nothing; a paid order can't be settled twice |
+| Access and sign-in limits | 19 | Other people's orders stay hidden; fake images are refused; a forged address doesn't avoid the limit |
+| Logs, errors, health and API docs | 17 | Secrets stay out of the logs; the API reports when Redis or PostgreSQL is down |
 | Wallet | 14 | Two tabs can't spend the same balance; the balance equals its entries |
 | Refunds | 10 | Two jobs at once refund once; unpaid orders aren't refunded |
 | Live updates | 9 | No token, no connection; students can't follow the counter |
-| Migrations | 3 | They build the schema once and can adopt an older database |
+| Migrations | 4 | They build the schema once and can adopt an older database |
+| Loyalty | 1 | Requests at the same moment open one points account |
+
+The browser tests click through the web app against the real API: split and declined payments, two
+students racing for the last portion, kitchen to counter, the till, menus and refunds, which pages
+each role can open, and accessibility on phones and desktops.
 
 ```bash
 cd backend
 npm test            # unit tests
 npm run test:int    # integration tests, needs Docker running
+
+cd ../frontend
+npx playwright install --only-shell chromium   # once
+npm run test:e2e    # browser tests, needs Docker running
 ```
 
 ## Run it locally
 
+### With Docker
+
+You need only **Docker** and **Git**. No accounts, keys or settings are needed.
+
+```bash
+git clone https://github.com/Miah-J/CafeQ.git
+cd CafeQ
+docker compose up --wait
+```
+
+The first run downloads and builds everything, so it can take several minutes. Then open
+**http://localhost:3000** and sign in with an account from [the table below](#sample-accounts).
+Emails and texts arrive at http://localhost:8025, and M-Pesa is simulated.
+
+- Pause and carry on: `docker compose stop`, then `docker compose start`
+- Delete all data and start again: `docker compose down -v`
+- If a port is taken, set `CAFEQ_WEB_PORT`, `CAFEQ_API_PORT` or `CAFEQ_MAIL_PORT`
+
+### For development
+
 You need **Node.js 22**, **Docker** and **Git**. M-Pesa, email and SMS are simulated by default, so
 no accounts or keys are needed.
 
-### 1. Get the code
+#### 1. Get the code
 
 ```bash
 git clone https://github.com/Miah-J/CafeQ.git
@@ -381,7 +414,7 @@ npm install --prefix backend
 npm install --prefix frontend
 ```
 
-### 2. Start PostgreSQL, Redis and a test inbox
+#### 2. Start PostgreSQL, Redis and a test inbox
 
 ```bash
 docker run -d --name cafeq-postgres -e POSTGRES_PASSWORD=choose-a-password -e POSTGRES_DB=cafeq -p 127.0.0.1:5432:5432 postgres:16-alpine
@@ -389,7 +422,7 @@ docker run -d --name cafeq-redis -p 127.0.0.1:6379:6379 redis:7-alpine
 docker run -d --name cafeq-mail -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit
 ```
 
-### 3. Add your settings
+#### 3. Add your settings
 
 Copy `.env.example` to `.env` in the project's main folder and fill in three values:
 
@@ -407,7 +440,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 Keep `PGCRYPTO_KEY` safe. Names and phone numbers can't be read without it.
 
-### 4. Create the tables and sample data
+#### 4. Create the tables and sample data
 
 ```bash
 cd backend
@@ -424,7 +457,7 @@ docker cp ../database/seed.sql cafeq-postgres:/tmp/seed.sql
 docker exec cafeq-postgres psql -U postgres -d cafeq -v pgcrypto_key=YOUR_PGCRYPTO_KEY -f /tmp/seed.sql
 ```
 
-### 5. Start it
+#### 5. Start it
 
 ```bash
 # In backend
@@ -434,8 +467,10 @@ npm run start:dev
 npm run dev
 ```
 
-Open **http://localhost:3000**. The API runs on port 3001, and emails and texts arrive at
-http://localhost:8025.
+Open **http://localhost:3000**. The API runs on port 3001 with its docs at
+http://localhost:3001/docs, and emails and texts arrive at http://localhost:8025.
+
+### Sample accounts
 
 | Role | Email | Password | Opens |
 |---|---|---|---|
@@ -467,6 +502,9 @@ so the address doesn't have to exist.
 | `SMTP_URL` | In production | The local test inbox by default |
 | `SMS_MODE` | No | `simulate` sends texts to the inbox, `live` uses KenyaSMS |
 | `KENYASMS_API_KEY` | With `live` | Your KenyaSMS key |
+| `API_DOCS` | No | Shows the API docs at `/docs`. On by default, except in production |
+| `TRUSTED_PROXIES` | Behind a proxy | How many proxies stand in front of the API, so sign-in limits count visitors. 0 by default |
+| `SENTRY_DSN` | No | Turns on error tracking with Sentry |
 | `NEXT_PUBLIC_API_URL` | No | API address used by the web app, `http://localhost:3001` by default. Set it before building |
 
 </details>
@@ -486,7 +524,8 @@ It makes your local API reachable from the internet while it runs.
 
 ## API reference
 
-Every route needs a sign-in token unless it is marked public.
+Every route needs a sign-in token unless it is marked public. Run the API and open `/docs` for the
+full details of each one.
 
 <details>
 <summary><b>Accounts</b></summary>
@@ -587,6 +626,16 @@ All of these are for admins.
 
 </details>
 
+<details>
+<summary><b>Health</b></summary>
+
+| Method | Route | Who |
+|---|---|---|
+| GET | `/health/live` | Public. The API is running |
+| GET | `/health/ready` | Public. PostgreSQL and Redis answer too |
+
+</details>
+
 [Postman collections](database) for older versions of the API are in the `database` folder.
 
 ## Project layout
@@ -603,12 +652,15 @@ backend/
     refund/       refunds and the daily job
     loyalty/      points
     analytics/    reports and CSV export
+    health/       checks for hosts
+    observability/ logs and error tracking
     db/           Redis connection and migrations
   test/integration/
 frontend/
   src/app/        one folder per page
   src/components/ shared parts
   src/lib/        API client, cart, session, live updates
+  e2e/            browser tests
 database/         original SQL, seed data
 docs/screenshots/
 ```
@@ -618,9 +670,8 @@ docs/screenshots/
 - **Live demo.** CafeQ isn't hosted yet, and the lunch rush should run against the real API.
 - **M-Pesa sandbox.** The payment code was rewritten recently. It is tested with a simulated provider and still needs a full run against Safaricom's sandbox.
 - **Measurements.** There is no load test or user trial yet, so this page gives no speed or usage figures.
-- **Unpaid orders.** Nothing limits how many portions one student can hold in unpaid orders.
 - **More than one server.** Live updates and rate limits are kept in memory, so the API has to run as a single copy.
-- **Web app tests.** The web app is linted and built on every push, but has no tests of its own.
+- **Cash refunds.** A walk-in refund is marked as done before the cash is handed over.
 - **Sessions.** Sign-ins last 24 hours and can't be ended early from the server.
 - **Kitchen progress.** Ticked-off dishes are remembered only by that browser tab, not shared between screens.
 - **Sign-in limits.** The limit counts by IP address, which is too strict for a campus that shares one.

@@ -31,6 +31,7 @@ async function main() {
     console.log('Seeded Student: student@strathmore.edu / password123');
   } catch (err) {
     console.error('Error seeding student:', err);
+    process.exitCode = 1;
   }
 
   // 2. Create Cashier
@@ -52,6 +53,7 @@ async function main() {
     console.log('Seeded Cashier: cashier@strathmore.edu / password123');
   } catch (err) {
     console.error('Error seeding cashier:', err);
+    process.exitCode = 1;
   }
 
   // 3. Create ServingStaff
@@ -66,6 +68,7 @@ async function main() {
     console.log('Seeded ServingStaff: server@cafeq.com / password123');
   } catch (err) {
     console.error('Error seeding serving staff:', err);
+    process.exitCode = 1;
   }
 
   await client.end();
@@ -73,5 +76,6 @@ async function main() {
 
 main().catch(err => {
   console.error(err);
+  process.exitCode = 1;
   client.end();
 });
