@@ -10,6 +10,7 @@ import TopBar from "@/components/TopBar";
 import { useLoad } from "@/lib/api";
 import { cart, emptyCart } from "@/lib/cart";
 import type { Menu } from "@/lib/menu";
+import { DEMO } from "@/lib/demo";
 import { dateTime, money } from "@/lib/money";
 import {
   PAID,
@@ -52,7 +53,9 @@ function messageFor(order: Order, payment: PaymentStatus | undefined, slow: bool
             title: "Still waiting",
             text: "M-Pesa hasn't answered yet. This page keeps checking, so there's no need to pay again.",
           }
-        : { title: "Approve it on your phone", text: "Enter your M-Pesa PIN when it asks." };
+        : DEMO
+          ? { title: "Paying", text: "The demo approves the payment for you in a few seconds." }
+          : { title: "Approve it on your phone", text: "Enter your M-Pesa PIN when it asks." };
     case "CONFIRMED":
       return { title: "Paid", text: "The kitchen has your order." };
     case "PARTIALLY_COLLECTED": {

@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import Field from "@/components/Field";
 import { useAction } from "@/lib/action";
 import { api, useLoad } from "@/lib/api";
+import { DEMO } from "@/lib/demo";
 import { money } from "@/lib/money";
 import { PATIENCE, type PaymentStatus } from "@/lib/payments";
 
@@ -106,7 +107,9 @@ function Progress({
         <p className="notice bg-white" role="status">
           {slow
             ? "Still no answer from M-Pesa. You can close this. If you approve it, the money is added to your wallet."
-            : `Approve ${money(amount)} on your phone with your M-Pesa PIN.`}
+            : DEMO
+              ? `The demo approves ${money(amount)} for you in a few seconds.`
+              : `Approve ${money(amount)} on your phone with your M-Pesa PIN.`}
         </p>
       )}
       <button type="button" className="go wide" onClick={onClose}>

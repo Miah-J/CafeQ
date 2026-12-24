@@ -1,0 +1,32 @@
+.roles {
+  display: grid;
+  gap: 8px;
+}
+.roles button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0 12px;
+  width: 100%;
+  padding: 12px 20px;
+  border-radius: 22px;
+  background: var(--pale);
+  text-align: left;
+}
+.roles button:hover:enabled {
+  background: var(--navy);
+  color: #fff;
+}
+.roles button:hover:enabled :global(.tag) {
+  color: var(--navy);
+}
+.roles span:not(:global(.tag)) {
+  grid-column: 1;
+}
+.roles b {
+  font-size: 21px;
+  font-weight: 700;
+}
+.roles :global(.tag) {
+  grid-area: 1 / 2 / span 2;
+}

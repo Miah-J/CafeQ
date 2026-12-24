@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import CollectionCode from "@/components/CollectionCode";
 import { useLoad } from "@/lib/api";
+import { DEMO } from "@/lib/demo";
 import { money } from "@/lib/money";
 import { PATIENCE, type PaymentStatus } from "@/lib/payments";
 import styles from "./cashier.module.css";
@@ -99,7 +100,9 @@ export default function OrderResult({
       <p>
         {slow
           ? "There is no answer yet. If you start a new sale, this order is dropped by itself unless it gets paid."
-          : `The student has to approve ${money(order.totalAmount)} on their phone.`}
+          : DEMO
+            ? `The demo approves ${money(order.totalAmount)} for the student in a few seconds.`
+            : `The student has to approve ${money(order.totalAmount)} on their phone.`}
       </p>
       {slow && next}
     </>
