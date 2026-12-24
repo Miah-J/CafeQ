@@ -187,6 +187,7 @@ async function main() {
   });
   const metrics = JSON.parse(fs.readFileSync(path.join(folder, 'k6.json')));
   const summary = summarise(metrics, errors, settings.dishes);
+  summary.replies.cut = flags['reset-connections'];
   const run = {
     scenario,
     startedAt,

@@ -23,7 +23,7 @@ The command fails if a data check fails or the API is not ready afterwards.
 | `--measured` | The full size. Without it a run is a short trial, and its numbers are not worth quoting |
 | `--students 300 --portions 120` | Other sizes. Also `--dishes`, and for some scenarios `--rate` (menu readers a second), `--orders` (online orders a second) and `--duration` (seconds) |
 | `--prove-checks` | Afterwards damages the data once for each check, to show that the check notices. Use it with `rush`, which covers them all |
-| `--reset-connections` | Cuts all database and Redis connections every 3 seconds during the run |
+| `--reset-connections` | Cuts all database and Redis connections every 3 seconds during the run. Some requests then fail, and `checks.mjs` says what is allowed |
 | `--image name` | Tests an image you built yourself |
 
 ## What it can reach

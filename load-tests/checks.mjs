@@ -74,9 +74,12 @@ export const CHECKS = [
   },
   {
     name: 'No payment is still waiting',
-    broken: `SELECT id AS payment_id, order_id, created_at FROM payments
-             WHERE status = 'PENDING'`,
-    damage: `UPDATE payments SET status = 'PENDING'
+    broken: `SELECT id AS payment_id, order_id, created_at,
+                    checkout_request_id IS NOT NULL AS started
+             FROM payments WHERE status = 'PENDING'`,
+    // When the answer of M-Pesa was lost, the API waits: money may have moved.
+    unlessCut: ({ started }) => !started,
+    damage: `UPDATE payments SET status = 'PENDING', checkout_request_id = 'x'
              WHERE order_id = ${A_PAID_ORDER}`,
   },
   {
@@ -139,15 +142,22 @@ export const CHECKS = [
 
 const counterOf = (dishId) => redis('GET', `dish:availability:${dishId}`);
 
-/** Redis must agree with the orders, or portions are lost or sold twice. */
-function wrongCounters() {
+/**
+ * Redis must agree with the orders, or portions are lost. After a cut it may
+ * show too many, because a new count misses orders that are not saved yet.
+ * PostgreSQL refuses the buyer who finds out, and the dish is counted again.
+ */
+function wrongCounters({ cut }) {
   return rows(SOLD)
     .map((dish) => ({
       name: dish.name,
       left: dish.prepared - dish.sold,
       counter: counterOf(dish.id),
     }))
-    .filter(({ left, counter }) => counter !== '' && Number(counter) !== left);
+    .filter(({ left, counter }) => {
+      if (counter === '') return false;
+      return cut ? Number(counter) < left : Number(counter) !== left;
+    });
 }
 
 /** The API and the database must agree on how many orders there are. */
@@ -162,7 +172,10 @@ function countOrders(replies) {
 /** Buyers were turned away, so nothing may be left over. */
 function unsoldPortions(replies) {
   if (!replies.soldOut) return [];
-  const left = rows(SOLD).filter(({ sold, prepared }) => sold < prepared);
+  // An order that failed held its portion while others were turned away.
+  const left = rows(SOLD).filter(
+    ({ sold, prepared }) => sold + replies.unanswered < prepared,
+  );
   // With several dishes on sale we cannot tell which one was refused.
   return replies.dishes === 1 ? left : [];
 }
@@ -179,12 +192,12 @@ export async function waitUntilQuiet(seconds = 30) {
 }
 
 export function runChecks(replies) {
-  const results = CHECKS.map(({ name, broken }) => ({
+  const results = CHECKS.map(({ name, broken, unlessCut }) => ({
     name,
-    broken: rows(broken),
+    broken: rows(broken).filter((row) => !(replies.cut && unlessCut?.(row))),
   }));
   results.push(
-    { name: 'Redis counts the same portions', broken: wrongCounters() },
+    { name: 'Redis counts the same portions', broken: wrongCounters(replies) },
     { name: 'Every accepted order was saved', broken: countOrders(replies) },
     {
       name: 'Sold out only when nothing is left',
@@ -209,32 +222,34 @@ export function proveChecks(replies) {
     return { name, before, after };
   });
 
-  const before = wrongCounters().length;
+  const before = wrongCounters(replies).length;
   const [dish] = rows('SELECT id FROM dishes LIMIT 1');
   const counter = counterOf(dish.id);
-  redis('INCR', `dish:availability:${dish.id}`);
+  redis('SET', `dish:availability:${dish.id}`, '-1');
   proven.push({
     name: 'Redis counts the same portions',
     before,
-    after: wrongCounters().length,
+    after: wrongCounters(replies).length,
   });
-  redis('SET', `dish:availability:${dish.id}`, counter);
+  if (counter === '') redis('DEL', `dish:availability:${dish.id}`);
+  else redis('SET', `dish:availability:${dish.id}`, counter);
 
   proven.push({
     name: 'Every accepted order was saved',
     before: countOrders(replies).length,
-    after: countOrders({ ...replies, confirmed: replies.confirmed + 1 }).length,
+    after: countOrders({ ...replies, confirmed: 1_000_000 }).length,
   });
 
   // Only a rush for one dish turns buyers away, so only there it can be proved.
   if (!replies.soldOut || replies.dishes !== 1) return proven;
   const undersold = unsoldPortions(replies).length;
-  sql('UPDATE dishes SET prepared_quantity = prepared_quantity + 1');
+  const extra = replies.unanswered + 1;
+  sql(`UPDATE dishes SET prepared_quantity = prepared_quantity + ${extra}`);
   proven.push({
     name: 'Sold out only when nothing is left',
     before: undersold,
     after: unsoldPortions(replies).length,
   });
-  sql('UPDATE dishes SET prepared_quantity = prepared_quantity - 1');
+  sql(`UPDATE dishes SET prepared_quantity = prepared_quantity - ${extra}`);
   return proven;
 }
