@@ -11,6 +11,7 @@ export default () => {
     api: { publicUrl: env.PUBLIC_API_URL },
     proxies: { trusted: env.TRUSTED_PROXIES },
     docs: { enabled: env.API_DOCS },
+    demo: { enabled: env.DEMO_MODE },
     mpesa: {
       mode: env.MPESA_MODE,
       baseUrl: env.MPESA_BASE_URL,
