@@ -154,11 +154,19 @@ Hundreds of people may order the last portions within seconds. Two layers handle
 no other request can slip in between:
 
 ```lua
+if redis.call('EXISTS', KEYS[2]) == 1 then
+  return math.max(0, tonumber(redis.call('GET', KEYS[1]) or 0))
+end
 local current = redis.call('GET', KEYS[1])
 if not current then return -1 end
 if tonumber(current) < tonumber(ARGV[1]) then return -2 end
+redis.call('SET', KEYS[2], 1, 'EX', ARGV[2])
 return redis.call('DECRBY', KEYS[1], ARGV[1])
 ```
+
+`KEYS[2]` marks this one change. After a lost connection the Redis client sends unanswered commands
+again, and without the mark an order for 2 portions could take 4. The [load tests](load-tests/README.md)
+found that bug by cutting connections during a rush.
 
 **PostgreSQL has the last word.** A Redis count can be wrong after a crash or a restore. So the
 transaction that saves an order also locks the dish and counts the portions in saved orders. If
@@ -349,13 +357,14 @@ erDiagram
 
 ## Tests
 
-**349 tests: 172 unit, 154 integration and 23 in a real browser.** Integration tests start real
+**405 tests: 187 unit, 190 integration and 28 in a real browser.** Integration tests start real
 PostgreSQL and Redis containers, build the schema with the same migrations, and call the real API.
 GitHub runs all three sets on every pull request and every push to `main`.
 
 | Integration tests | Tests | Examples of what they prove |
 |---|---:|---|
-| Reservations and old menus | 31 | 300 students buy exactly 50 plates; an old Redis count can't oversell; a replaced menu can't be ordered from |
+| Reservations and old menus | 35 | 300 students buy exactly 50 plates; an old Redis count can't oversell; a lost connection can't hide portions |
+| Public demo | 32 | Visitors can't see each other's orders; it refuses to start on a database with real accounts |
 | Analytics | 26 | A split payment counts once; refunds are subtracted |
 | Settlement | 23 | A forged callback changes nothing; a paid order can't be settled twice |
 | Access and sign-in limits | 19 | Other people's orders stay hidden; fake images are refused; a forged address doesn't avoid the limit |
@@ -377,8 +386,25 @@ npm run test:int    # integration tests, needs Docker running
 
 cd ../frontend
 npx playwright install --only-shell chromium   # once
-npm run test:e2e    # browser tests, needs Docker running
+npm run test:e2e         # browser tests, needs Docker running
+npm run test:e2e:demo    # browser tests of the public demo
 ```
+
+### Under load
+
+The [load tests](load-tests/README.md) send a lunch hour's traffic to the production build, then
+check the data with 14 rules. Each scenario ran three times at full size, and every rule held in all
+nine runs:
+
+- **Rush:** 500 students order the same dish at once. Exactly 200 of 200 portions were sold, and the
+  other 300 students were told it was sold out.
+- **Lunch:** five minutes of browsing, orders, payments, kitchen and counter work, with more than
+  1,700 orders in each run.
+- **Browse:** two minutes of up to 200 menu requests a second.
+
+The computer was busy with other work, so the response times varied too much to quote. In one lunch
+run, six kitchen requests timed out. In a rush, orders for the same dish wait for each other in
+PostgreSQL, which is the first thing to speed up.
 
 ## Run it locally
 
@@ -399,6 +425,17 @@ Emails and texts arrive at http://localhost:8025, and M-Pesa is simulated.
 - Pause and carry on: `docker compose stop`, then `docker compose start`
 - Delete all data and start again: `docker compose down -v`
 - If a port is taken, set `CAFEQ_WEB_PORT`, `CAFEQ_API_PORT` or `CAFEQ_MAIL_PORT`
+
+### Public demo
+
+In demo mode, visitors sign in as a student, kitchen, counter, cashier or admin with one click. The
+people are invented and payments are simulated. In Bash:
+
+```bash
+CAFEQ_DEMO=true docker compose -p cafeq-demo up --wait
+```
+
+[Running CafeQ as a public demo](docs/public-demo.md) covers PowerShell, hosting, limits and resets.
 
 ### For development
 
@@ -454,7 +491,7 @@ Add the admin and kitchen accounts, using your own `PGCRYPTO_KEY`:
 
 ```bash
 docker cp ../database/seed.sql cafeq-postgres:/tmp/seed.sql
-docker exec cafeq-postgres psql -U postgres -d cafeq -v pgcrypto_key=YOUR_PGCRYPTO_KEY -f /tmp/seed.sql
+docker exec cafeq-postgres psql -U postgres -d cafeq -v pgcrypto_key=YOUR_PGCRYPTO_KEY -f //tmp/seed.sql
 ```
 
 #### 5. Start it
@@ -652,6 +689,7 @@ backend/
     refund/       refunds and the daily job
     loyalty/      points
     analytics/    reports and CSV export
+    demo/         one-click sign-in and sample data
     health/       checks for hosts
     observability/ logs and error tracking
     db/           Redis connection and migrations
@@ -662,14 +700,15 @@ frontend/
   src/lib/        API client, cart, session, live updates
   e2e/            browser tests
 database/         original SQL, seed data
+load-tests/       k6 scenarios and data checks
 docs/screenshots/
 ```
 
 ## What's next
 
-- **Live demo.** CafeQ isn't hosted yet, and the lunch rush should run against the real API.
+- **Live demo.** Demo mode is ready, but CafeQ isn't hosted yet.
 - **M-Pesa sandbox.** The payment code was rewritten recently. It is tested with a simulated provider and still needs a full run against Safaricom's sandbox.
-- **Measurements.** There is no load test or user trial yet, so this page gives no speed or usage figures.
+- **Measurements.** Response times still need a quiet computer, and there has been no user trial, so this page gives no speed or usage figures.
 - **More than one server.** Live updates and rate limits are kept in memory, so the API has to run as a single copy.
 - **Cash refunds.** A walk-in refund is marked as done before the cash is handed over.
 - **Sessions.** Sign-ins last 24 hours and can't be ended early from the server.
