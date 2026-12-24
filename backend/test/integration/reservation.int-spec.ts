@@ -258,6 +258,49 @@ describe('portion reservations', () => {
     expect(await remaining(dish.id)).toBe(2);
   });
 
+  describe('when a connection is lost while an order is placed', () => {
+    const order = (s: Account, dishId: string) =>
+      h.post('/orders', { items: [{ dishId, quantity: 2 }] }, s.token);
+
+    it('still takes the order when only the sold-out flags failed', async () => {
+      const s = await h.student();
+      const dish = await h.dish({ price: 250, portions: 5 });
+      let placed: Promise<{ status: number }> | undefined;
+      await h.db.transaction(async (manager) => {
+        await manager.query('SELECT 1 FROM dishes FOR UPDATE');
+        placed = order(s, dish.id).then((res) => res);
+        // The first thing that waits for the dish is the update of its flags.
+        let cut: object[] = [];
+        while (cut.length === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          cut = await h.db.query<object[]>(
+            `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+          );
+        }
+      });
+      expect((await placed)?.status).toBe(201);
+      expect(await remaining(dish.id)).toBe(3);
+    });
+
+    it('counts again when Redis took the portions but its reply was lost', async () => {
+      const s = await h.student();
+      const dish = await h.dish({ price: 250, portions: 5 });
+      const run = h.redis.eval.bind(h.redis) as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      const spy = jest
+        .spyOn(h.redis, 'eval')
+        .mockImplementationOnce(async (...args: unknown[]) => {
+          await run(...args);
+          throw new Error('Connection is closed.');
+        });
+      await order(s, dish.id).expect(500);
+      spy.mockRestore();
+      expect(await remaining(dish.id)).toBe(5);
+    });
+  });
+
   describe('a dish staff took off sale', () => {
     const stopped = async () => {
       const s = await h.student();

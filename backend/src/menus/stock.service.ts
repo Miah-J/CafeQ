@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
@@ -49,6 +50,8 @@ export class InsufficientPortionsError extends BadRequestException {
  */
 @Injectable()
 export class StockService {
+  private readonly logger = new Logger(StockService.name);
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly redisService: RedisService,
@@ -176,18 +179,27 @@ export class StockService {
   /**
    * Copies "sold out" and "running low" to the dish. The counter is read while
    * the dish is locked, so whoever writes last writes the latest number.
+   *
+   * A failure is only logged. The counter has changed by now, and an error
+   * would tell the caller that it has not. The next change sets the flags.
    */
   private async syncFlags(dishId: string): Promise<void> {
-    await this.dataSource.transaction(async (manager) => {
-      const dish = await manager.findOne(Dish, {
-        where: { id: dishId },
-        lock: { mode: 'pessimistic_write' },
+    try {
+      await this.dataSource.transaction(async (manager) => {
+        const dish = await manager.findOne(Dish, {
+          where: { id: dishId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        const live = await this.redisService.getClient().get(keyOf(dishId));
+        if (!dish || live === null) return;
+        applyStock(dish, Number(live));
+        await manager.save(dish);
       });
-      const live = await this.redisService.getClient().get(keyOf(dishId));
-      if (!dish || live === null) return;
-      applyStock(dish, Number(live));
-      await manager.save(dish);
-    });
+    } catch (error) {
+      this.logger.warn(
+        `Could not update the flags of dish ${dishId}: ${(error as Error).message}`,
+      );
+    }
   }
 
   private async countPortions(
