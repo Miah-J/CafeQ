@@ -299,6 +299,43 @@ describe('portion reservations', () => {
       spy.mockRestore();
       expect(await remaining(dish.id)).toBe(5);
     });
+
+    /** Drops the connection after the next script is sent, before its reply. */
+    const dropDuringNextScript = () => {
+      const run = h.redis.eval.bind(h.redis) as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      return jest
+        .spyOn(h.redis, 'eval')
+        .mockImplementationOnce((...args: unknown[]) => {
+          const reply = run(...args);
+          h.redis.stream.destroy();
+          return reply;
+        });
+    };
+    const counter = async (dishId: string) =>
+      Number(await h.redis.get(`dish:availability:${dishId}`));
+
+    it('takes the portions once when Redis is asked again', async () => {
+      const s = await h.student();
+      const dish = await h.dish({ price: 250, portions: 5 });
+      await remaining(dish.id);
+      const spy = dropDuringNextScript();
+      await order(s, dish.id).expect(201);
+      spy.mockRestore();
+      expect(await counter(dish.id)).toBe(3);
+    });
+
+    it('gives the portions back once when Redis is asked again', async () => {
+      const dish = await h.dish({ price: 250, portions: 5 });
+      const menus = h.app.get(MenusService);
+      await remaining(dish.id);
+      await menus.reservePortions(dish.id, 2);
+      const spy = dropDuringNextScript();
+      await menus.releasePortions(dish.id, 2);
+      spy.mockRestore();
+      expect(await counter(dish.id)).toBe(5);
+    });
   });
 
   describe('a dish staff took off sale', () => {
