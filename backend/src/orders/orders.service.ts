@@ -4,6 +4,8 @@ import {
   NotFoundException,
   Inject,
   forwardRef,
+  HttpException,
+  Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
@@ -29,6 +31,8 @@ type NewItem = Pick<OrderItem, 'dishId' | 'quantity' | 'unitPrice'>;
 
 @Injectable()
 export class OrdersService {
+  private readonly logger = new Logger(OrdersService.name);
+
   constructor(
     @InjectRepository(Order)
     private readonly orderRepository: Repository<Order>,
@@ -170,16 +174,34 @@ export class OrdersService {
         items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
       );
     } catch (error) {
-      for (const { dishId, quantity } of reserved) {
-        await this.menusService.releasePortions(dishId, quantity);
-      }
-      if (error instanceof InsufficientPortionsError) {
-        // Redis had portions that the saved orders leave no room for.
-        for (const dishId of error.dishIds) {
-          await this.menusService.recountPortions(dishId);
-        }
-      }
+      await this.giveBack(items, reserved, error).catch((failure: Error) =>
+        this.logger.error(`Could not give portions back: ${failure.message}`),
+      );
       throw error;
+    }
+  }
+
+  private async giveBack(
+    items: NewItem[],
+    reserved: NewItem[],
+    error: unknown,
+  ): Promise<void> {
+    if (!(error instanceof HttpException)) {
+      // A connection may have broken after Redis took the portions or after
+      // the order was saved, so only a new count is sure to be right.
+      for (const { dishId } of items) {
+        await this.menusService.recountPortions(dishId);
+      }
+      return;
+    }
+    for (const { dishId, quantity } of reserved) {
+      await this.menusService.releasePortions(dishId, quantity);
+    }
+    if (error instanceof InsufficientPortionsError) {
+      // Redis had portions that the saved orders leave no room for.
+      for (const dishId of error.dishIds) {
+        await this.menusService.recountPortions(dishId);
+      }
     }
   }
 
