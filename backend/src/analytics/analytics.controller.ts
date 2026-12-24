@@ -14,6 +14,7 @@ import {
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { ClosedInDemo } from '../demo/closed-in-demo';
 import { AnalyticsService } from './analytics.service';
 import type { Granularity } from './analytics.service';
 import { toCsv } from './csv';
@@ -133,6 +134,7 @@ export class AnalyticsController {
   }
 
   @Post('academic-events')
+  @ClosedInDemo()
   createAcademicEvent(@Body() dto: CreateAcademicEventDto) {
     // Out-of-range days such as 2026-02-31 give an invalid date.
     if (!(new Date(dto.startDate) <= new Date(dto.endDate))) {
@@ -142,6 +144,7 @@ export class AnalyticsController {
   }
 
   @Delete('academic-events/:id')
+  @ClosedInDemo()
   async deleteAcademicEvent(@Param('id', ParseUUIDPipe) id: string) {
     await this.analytics.deleteAcademicEvent(id);
     return { success: true };

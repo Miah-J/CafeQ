@@ -9,7 +9,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
-import { UsersService } from '../users/users.service';
+import { PublicUser, UsersService } from '../users/users.service';
 import { RedisService } from '../db/redis.service';
 import { EmailService } from './email.service';
 import { SmsService } from './sms.service';
@@ -199,6 +199,11 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    return this.startSession(user);
+  }
+
+  /** The caller has checked who this is. */
+  startSession(user: PublicUser) {
     const payload = { sub: user.id, email: user.email, role: user.role };
     return {
       accessToken: this.jwtService.sign(payload),
