@@ -4,9 +4,13 @@ if (!process.env.DATABASE_URL?.includes(":3502/")) {
   throw new Error("Start the browser tests with: npm run test:e2e");
 }
 
+const demo = process.env.DEMO_MODE === "true";
+
 export default defineConfig({
-  testDir: "./e2e",
-  globalSetup: "./e2e/global-setup.ts",
+  testDir: demo ? "./e2e/demo" : "./e2e",
+  testIgnore: demo ? undefined : "demo/**",
+  // The demo opens a menu of its own.
+  globalSetup: demo ? undefined : "./e2e/global-setup.ts",
   fullyParallel: true,
   workers: 2,
   forbidOnly: !!process.env.CI,

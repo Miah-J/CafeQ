@@ -8,6 +8,7 @@ import Quantity from "@/components/Quantity";
 import TopBar from "@/components/TopBar";
 import { useLoad } from "@/lib/api";
 import { cart, countOf, setQuantity, totalOf } from "@/lib/cart";
+import { DEMO } from "@/lib/demo";
 import {
   dayText,
   DIETARY_TAGS,
@@ -71,7 +72,7 @@ export default function MenuScreen() {
   return (
     <>
       <TopBar>
-        {!user && <Link href="/login">Sign in</Link>}
+        {!user && <Link href="/login">{DEMO ? "Try the demo" : "Sign in"}</Link>}
         {user && user.role !== "Student" && <Link href={homeOf(user.role)}>Your screen</Link>}
         {user && <Link href="/ticket">Your ticket</Link>}
         {user && (

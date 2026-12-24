@@ -1,0 +1,21 @@
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0 18px;
+  padding: 4px 18px;
+  background: var(--navy);
+  color: #fff;
+  font-size: 15px;
+}
+.notice a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  font-weight: 600;
+}
+.notice a:focus-visible {
+  outline-color: #fff;
+  box-shadow: none;
+}

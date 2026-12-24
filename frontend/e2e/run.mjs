@@ -1,6 +1,7 @@
 // Runs the browser tests against a throwaway PostgreSQL, Redis and API.
 // Everything after "npm run test:e2e --" goes to Playwright, except
-// --no-build, which reuses the last builds.
+// --no-build, which reuses the last builds, and --demo, which runs the tests
+// of the public demo instead.
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -15,6 +16,7 @@ const password = randomBytes(16).toString("hex");
 
 const args = process.argv.slice(2);
 const build = !args.includes("--no-build");
+const demo = args.includes("--demo");
 
 // The API reads these before any .env file, and NODE_ENV=test makes it ignore
 // that file, so a developer's own settings are never used.
@@ -29,6 +31,8 @@ const env = {
   PUBLIC_API_URL: "http://localhost:3501",
   MPESA_MODE: "simulate",
   SMS_MODE: "simulate",
+  DEMO_MODE: String(demo),
+  NEXT_PUBLIC_DEMO_MODE: String(demo),
   // Nothing listens here, so no message leaves the tests.
   SMTP_URL: "smtp://127.0.0.1:3504",
   NEXT_PUBLIC_API_URL: "http://localhost:3501",
@@ -103,7 +107,7 @@ try {
   process.exitCode = await node(frontend, [
     "node_modules/@playwright/test/cli.js",
     "test",
-    ...args.filter((arg) => arg !== "--no-build"),
+    ...args.filter((arg) => !["--no-build", "--demo"].includes(arg)),
   ]);
 } catch (error) {
   console.error(error.message);
