@@ -8,6 +8,7 @@ import {
 import { RefundService } from './refund.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { ClosedInDemo } from '../demo/closed-in-demo';
 import { Roles } from '../auth/decorators/roles.decorator';
 
 @Controller('refund')
@@ -16,6 +17,7 @@ export class RefundController {
   constructor(private readonly refundService: RefundService) {}
 
   @Post('trigger')
+  @ClosedInDemo()
   @Roles('Admin')
   async triggerRefunds() {
     const stats = await this.refundService.processUncollectedRefunds();

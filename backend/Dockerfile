@@ -18,7 +18,8 @@ ENV NODE_ENV=production
 WORKDIR /app/backend
 COPY --from=packages /app/backend/node_modules ./node_modules
 COPY --from=build /app/backend/dist ./dist
-COPY backend/package.json backend/load-env.js backend/seed-*.js ./
+COPY backend/package.json backend/load-env.js backend/seed-*.js \
+     backend/sample-menu.json ./
 COPY database/seed.sql /app/database/
 COPY scripts/create-secrets.js scripts/setup-database.js /app/scripts/
 # The app writes only to these two folders. Volumes mounted there copy the owner.

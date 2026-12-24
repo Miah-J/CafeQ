@@ -19,6 +19,8 @@ import { calculateRefund } from './refund-calculator';
 /** Unpaid orders are not here: they expire instead. */
 const REFUNDABLE = ['CONFIRMED', 'PARTIALLY_COLLECTED'];
 
+export const END_OF_DAY_REFUNDS = 'end-of-day-refunds';
+
 @Injectable()
 export class RefundService {
   private readonly logger = new Logger(RefundService.name);
@@ -30,7 +32,10 @@ export class RefundService {
     private readonly menusService: MenusService,
   ) {}
 
-  @Cron('59 23 * * *', { timeZone: 'Africa/Nairobi' })
+  @Cron('59 23 * * *', {
+    name: END_OF_DAY_REFUNDS,
+    timeZone: 'Africa/Nairobi',
+  })
   async handleCronRefunds(): Promise<void> {
     const result = await this.processUncollectedRefunds();
     this.logger.log(

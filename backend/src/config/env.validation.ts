@@ -21,6 +21,7 @@ export interface Env {
   SENTRY_DSN?: string;
   API_DOCS: boolean;
   TRUSTED_PROXIES: number;
+  DEMO_MODE: boolean;
 }
 
 const MIN_SECRET_LENGTH = 32;
@@ -45,6 +46,17 @@ function parseUrl(value: string): URL | null {
   } catch {
     return null;
   }
+}
+
+/** This computer, or a name that only a private network can look up. */
+function isLocalHost(url: string): boolean {
+  const host = parseUrl(url)?.hostname ?? '';
+  return (
+    /^[a-z0-9_-]+$/i.test(host) ||
+    host === '127.0.0.1' ||
+    host === '[::1]' ||
+    host.endsWith('.internal')
+  );
 }
 
 /** Refuses to start on missing, placeholder or published settings. */
@@ -129,6 +141,24 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     problems.push('SENTRY_DSN must be a URL');
   }
 
+  const demoMode =
+    oneOf('DEMO_MODE', ['true', 'false'] as const, 'false') === 'true';
+  const smtpUrl =
+    nodeEnv === 'production' && !demoMode
+      ? required('SMTP_URL')
+      : (read('SMTP_URL') ?? 'smtp://localhost:1025');
+  if (demoMode) {
+    if (mpesaMode !== 'simulate') {
+      problems.push('DEMO_MODE needs MPESA_MODE=simulate');
+    }
+    if (smsMode !== 'simulate') {
+      problems.push('DEMO_MODE needs SMS_MODE=simulate');
+    }
+    if (!isLocalHost(smtpUrl)) {
+      problems.push('DEMO_MODE cannot use an outside mail server (SMTP_URL)');
+    }
+  }
+
   const env: Env = {
     NODE_ENV: nodeEnv,
     DATABASE_URL: databaseUrl,
@@ -148,15 +178,13 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     MPESA_PASSKEY: read('MPESA_PASSKEY'),
     MPESA_SHORTCODE: read('MPESA_SHORTCODE'),
     MPESA_CALLBACK_URL: read('MPESA_CALLBACK_URL'),
-    SMTP_URL:
-      nodeEnv === 'production'
-        ? required('SMTP_URL')
-        : (read('SMTP_URL') ?? 'smtp://localhost:1025'),
+    SMTP_URL: smtpUrl,
     SMS_MODE: smsMode,
     KENYASMS_API_KEY: read('KENYASMS_API_KEY'),
     SENTRY_DSN: sentryDsn,
     API_DOCS: apiDocs === 'true',
     TRUSTED_PROXIES: Number(trustedProxies),
+    DEMO_MODE: demoMode,
   };
 
   if (problems.length > 0) {

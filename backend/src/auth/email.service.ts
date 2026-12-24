@@ -6,13 +6,17 @@ import { createTransport, SendMailOptions, Transporter } from 'nodemailer';
 export class EmailService {
   private readonly transport: Transporter;
   private readonly webOrigin: string;
+  private readonly isDemo: boolean;
 
   constructor(config: ConfigService) {
     this.transport = createTransport(config.getOrThrow<string>('smtp.url'));
     this.webOrigin = config.getOrThrow<string>('web.origin');
+    this.isDemo = config.getOrThrow<boolean>('demo.enabled');
   }
 
+  /** Simulated texts come through here too, so a demo sends nothing at all. */
   async deliver(message: SendMailOptions): Promise<void> {
+    if (this.isDemo) return;
     await this.transport.sendMail({
       from: '"CafeQ" <no-reply@cafeq.com>',
       ...message,

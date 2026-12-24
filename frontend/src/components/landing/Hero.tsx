@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import CollectionCode from "@/components/CollectionCode";
+import { DEMO } from "@/lib/demo";
 import { homeOf, useSession } from "@/lib/session";
 import { RUSH_EVENT } from "./LunchRush";
 import styles from "./landing.module.css";
@@ -47,7 +48,7 @@ export default function Hero() {
               {user.role === "Student" ? "Your ticket" : "Your screen"}
             </Link>
           ) : (
-            <Link href="/login">Sign in</Link>
+            <Link href="/login">{DEMO ? "Try the demo" : "Sign in"}</Link>
           )}
         </nav>
       </div>

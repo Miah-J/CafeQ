@@ -14,7 +14,7 @@ export interface User {
   role: Role;
 }
 
-interface Session {
+export interface Session {
   token: string;
   user: User;
 }
