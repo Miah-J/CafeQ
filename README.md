@@ -7,6 +7,10 @@
 A campus cafeteria system for students, the kitchen, the counter, the till and the office,
 built so that a plate can't be sold twice and a payment can't be counted twice.
 
+**[Try the live demo](https://cafeq-ochre.vercel.app)**
+
+No sign-up or password. Payments are simulated. After a quiet spell, it takes about a minute to wake up.
+
 [Screens](#screens) · [How it works](#how-an-order-works) · [Hard problems](#the-hard-problems) · [Architecture](#architecture) · [Tests](#tests) · [Run it](#run-it-locally) · [API](#api-reference)
 
 [![CI](https://github.com/Miah-J/CafeQ/actions/workflows/ci.yml/badge.svg)](https://github.com/Miah-J/CafeQ/actions/workflows/ci.yml)
@@ -429,7 +433,8 @@ Emails and texts arrive at http://localhost:8025, and M-Pesa is simulated.
 ### Public demo
 
 In demo mode, visitors sign in as a student, kitchen, counter, cashier or admin with one click. The
-people are invented and payments are simulated. In Bash:
+people are invented and payments are simulated. It's live at
+[cafeq-ochre.vercel.app](https://cafeq-ochre.vercel.app). To run your own copy, in Bash:
 
 ```bash
 CAFEQ_DEMO=true docker compose -p cafeq-demo up --wait
@@ -706,7 +711,6 @@ docs/screenshots/
 
 ## What's next
 
-- **Live demo.** Demo mode is ready, but CafeQ isn't hosted yet.
 - **M-Pesa sandbox.** The payment code was rewritten recently. It is tested with a simulated provider and still needs a full run against Safaricom's sandbox.
 - **Measurements.** Response times still need a quiet computer, and there has been no user trial, so this page gives no speed or usage figures.
 - **More than one server.** Live updates and rate limits are kept in memory, so the API has to run as a single copy.

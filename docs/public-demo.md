@@ -71,9 +71,9 @@ soon as somebody arrives and says so at the top of the page. Read
 [Render's limits](https://render.com/docs/free) first: they were checked on 30
 December 2026.
 
-[`render.yaml`](../render.yaml) sets up the API, PostgreSQL and Redis. These
-steps follow the documentation of both hosts. They haven't been tried on a real
-account yet.
+[`render.yaml`](../render.yaml) sets up the API, PostgreSQL and Redis. The
+[live demo](https://cafeq-ochre.vercel.app) has run this way since 30 December
+2026.
 
 **1. Create the web app.** In [Vercel](https://vercel.com/new), import this
 repository. Set **Root Directory** to `frontend` and add two variables:
@@ -83,8 +83,12 @@ NEXT_PUBLIC_DEMO_MODE=true
 NEXT_PUBLIC_API_URL=https://cafeq-api.onrender.com
 ```
 
-Deploy it and note its address, such as `https://cafeq.vercel.app`. It can't
-reach the API yet.
+Deploy it. Vercel makes a project's first deployment public, whichever branch it
+comes from. Note the project's address. Vercel adds a word if the name is taken,
+as in `https://cafeq-ochre.vercel.app`. It can't reach the API yet.
+
+In the project's settings, change the Node.js version to 22.x and redeploy.
+CafeQ is tested on 22, but Vercel starts new projects on 26.
 
 **2. Create the API.** In the [Render Dashboard](https://dashboard.render.com),
 choose **New > Blueprint** and connect this repository. Render asks for
@@ -96,7 +100,8 @@ the end. Choose **Deploy Blueprint**. Render makes the secrets itself.
 redeploy there. The web app keeps the address from the moment it's built.
 
 **4. Do the checks** [below](#check-it-before-you-share-it). Use the web app's
-main address. Vercel's preview addresses can't reach the API.
+main address. Vercel's preview addresses ask for a Vercel sign-in and can't reach
+the API.
 
 **Every 30 days**, before the database expires, delete `cafeq-db` in Render.
 Then open the Blueprint and choose **Manual sync**, which creates a new one.
