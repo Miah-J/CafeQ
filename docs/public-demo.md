@@ -7,6 +7,7 @@ are simulated.
 - [What visitors can do](#what-visitors-can-do)
 - [What resets, and when](#what-resets-and-when)
 - [Try it on your computer](#try-it-on-your-computer)
+- [Render and Vercel](#render-and-vercel)
 - [Railway](#railway)
 - [Oracle Cloud](#oracle-cloud)
 - [Check it before you share it](#check-it-before-you-share-it)
@@ -61,9 +62,49 @@ $env:CAFEQ_DEMO = 'true'; docker compose -p cafeq-demo up --wait
 Open http://localhost:3000. To delete it all, run
 `docker compose -p cafeq-demo down -v`.
 
+## Render and Vercel
+
+Free, with two limits. Render stops the API after 15 minutes without visitors
+and takes about a minute to start it again. The free database expires after 30
+days. The web app is on Vercel, so its pages open at once. It wakes the API as
+soon as somebody arrives and says so at the top of the page. Read
+[Render's limits](https://render.com/docs/free) first: they were checked on 30
+December 2026.
+
+[`render.yaml`](../render.yaml) sets up the API, PostgreSQL and Redis. These
+steps follow the documentation of both hosts. They haven't been tried on a real
+account yet.
+
+**1. Create the web app.** In [Vercel](https://vercel.com/new), import this
+repository. Set **Root Directory** to `frontend` and add two variables:
+
+```
+NEXT_PUBLIC_DEMO_MODE=true
+NEXT_PUBLIC_API_URL=https://cafeq-api.onrender.com
+```
+
+Deploy it and note its address, such as `https://cafeq.vercel.app`. It can't
+reach the API yet.
+
+**2. Create the API.** In the [Render Dashboard](https://dashboard.render.com),
+choose **New > Blueprint** and connect this repository. Render asks for
+`WEB_ORIGIN`: enter the web app's main address, with `https://` and no slash at
+the end. Choose **Deploy Blueprint**. Render makes the secrets itself.
+
+**3. Compare the addresses.** Open `cafeq-api` in Render. If its address isn't
+`https://cafeq-api.onrender.com`, correct `NEXT_PUBLIC_API_URL` in Vercel and
+redeploy there. The web app keeps the address from the moment it's built.
+
+**4. Do the checks** [below](#check-it-before-you-share-it). Use the web app's
+main address. Vercel's preview addresses can't reach the API.
+
+**Every 30 days**, before the database expires, delete `cafeq-db` in Render.
+Then open the Blueprint and choose **Manual sync**, which creates a new one.
+The API fills it with fresh sample data.
+
 ## Railway
 
-The simpler choice. The Hobby plan costs $5 a month, which includes $5 of use.
+Always awake. The Hobby plan costs $5 a month, which includes $5 of use.
 The trial is free for 30 days and needs no card. The free plan allows only
 three services, and CafeQ needs four. Prices were read on 23 December 2026:
 check [railway.com/pricing](https://railway.com/pricing) first.
@@ -197,5 +238,8 @@ account yet.
    answer is 8, all visitors share one limit: raise `TRUSTED_PROXIES` by one and
    try again a minute later. In PowerShell, type `curl.exe` instead of `curl`.
 
-To start again with fresh data, delete both databases on Railway and add new
-ones, or run `docker compose down -v` and `docker compose up --wait` on a server.
+To start again with fresh data:
+
+- **Render:** delete `cafeq-db`, then sync the Blueprint.
+- **Railway:** delete both databases and add new ones.
+- **A server:** run `docker compose down -v`, then `docker compose up --wait`.

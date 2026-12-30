@@ -357,7 +357,7 @@ erDiagram
 
 ## Tests
 
-**405 tests: 187 unit, 190 integration and 28 in a real browser.** Integration tests start real
+**406 tests: 187 unit, 190 integration and 29 in a real browser.** Integration tests start real
 PostgreSQL and Redis containers, build the schema with the same migrations, and call the real API.
 GitHub runs all three sets on every pull request and every push to `main`.
 
