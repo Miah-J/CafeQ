@@ -5,43 +5,7 @@ const { Client } = require('pg');
 const requireEnv = require('./load-env');
 
 // The web app has a photo for a dish with exactly one of these names.
-const DISHES = [
-  {
-    name: 'Harvest bowl',
-    description: 'Quinoa, roast sweet potato, beetroot, apple, cranberries and lettuce.',
-    price: 320,
-    dietaryTags: ['Vegan', 'Vegetarian', 'Gluten-Free', 'Dairy-Free'],
-    preparedQuantity: 60,
-  },
-  {
-    name: 'Sesame chicken rice',
-    description: 'Chicken in a sticky sesame sauce with vegetable fried rice.',
-    price: 380,
-    dietaryTags: ['Halal', 'Dairy-Free'],
-    preparedQuantity: 45,
-  },
-  {
-    name: 'Tomato spaghetti',
-    description: 'Spaghetti in tomato sauce with cherry tomatoes and basil.',
-    price: 260,
-    dietaryTags: ['Vegan', 'Vegetarian', 'Dairy-Free'],
-    preparedQuantity: 40,
-  },
-  {
-    name: 'Beetroot salad',
-    description: 'Roast beetroot with quinoa and mixed leaves.',
-    price: 220,
-    dietaryTags: ['Vegetarian', 'Gluten-Free'],
-    preparedQuantity: 25,
-  },
-  {
-    name: 'Blueberry bowl',
-    description: 'Smoothie bowl with blueberries, kiwi, granola and cocoa nibs.',
-    price: 240,
-    dietaryTags: ['Vegetarian'],
-    preparedQuantity: 12,
-  },
-];
+const DISHES = require('./sample-menu.json');
 
 async function seed(client) {
   // The app's days follow Nairobi time. This locale writes YYYY-MM-DD.

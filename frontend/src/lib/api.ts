@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { mayBeAsleep, whenAwake } from "./awake";
+import { DEMO } from "./demo";
 import { getToken, signOut } from "./session";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
@@ -19,6 +21,7 @@ export const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : "Something went wrong. Please try again.";
 
 async function request(path: string, method: string, body?: unknown): Promise<Response> {
+  if (DEMO) await whenAwake(API_URL);
   const token = getToken();
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -33,6 +36,7 @@ async function request(path: string, method: string, body?: unknown): Promise<Re
       body: isForm ? body : JSON.stringify(body),
     });
   } catch {
+    if (DEMO) mayBeAsleep();
     throw new ApiError("We can't reach the cafeteria right now. Check your connection.", 0);
   }
   if (response.ok) return response;

@@ -3,6 +3,7 @@ import Link from "next/link";
 import Hero from "@/components/landing/Hero";
 import LunchRush from "@/components/landing/LunchRush";
 import styles from "@/components/landing/landing.module.css";
+import { DEMO } from "@/lib/demo";
 
 const SCREENS = [
   { image: "menu", link: "Choose your lunch", href: "/menu" },
@@ -56,7 +57,7 @@ export default function LandingPage() {
             from Pexels and Unsplash.
           </p>
         </div>
-        <Link href="/register">Create an account</Link>
+        <Link href={DEMO ? "/login" : "/register"}>{DEMO ? "Try the demo" : "Create an account"}</Link>
       </footer>
     </>
   );

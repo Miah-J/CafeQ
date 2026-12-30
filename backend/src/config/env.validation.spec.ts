@@ -104,6 +104,49 @@ describe('validateEnv', () => {
     }
   });
 
+  describe('demo mode', () => {
+    const demo = { ...valid, DEMO_MODE: 'true' };
+
+    it('is off by default and takes only true or false', () => {
+      expect(validateEnv(valid).DEMO_MODE).toBe(false);
+      expect(validateEnv(demo).DEMO_MODE).toBe(true);
+      expect(() => validateEnv({ ...valid, DEMO_MODE: '1' })).toThrow(
+        'DEMO_MODE',
+      );
+    });
+
+    it('needs no mail server in production', () =>
+      expect(validateEnv({ ...demo, NODE_ENV: 'production' }).DEMO_MODE).toBe(
+        true,
+      ));
+
+    it('refuses real M-Pesa', () =>
+      expect(() => validateEnv({ ...demo, MPESA_MODE: 'daraja' })).toThrow(
+        'DEMO_MODE needs MPESA_MODE=simulate',
+      ));
+
+    it('refuses live SMS', () =>
+      expect(() => validateEnv({ ...demo, SMS_MODE: 'live' })).toThrow(
+        'DEMO_MODE needs SMS_MODE=simulate',
+      ));
+
+    it.each(['smtp.example.com', '203.0.113.5', 'mail.internal.example.com'])(
+      'refuses the mail server %s',
+      (host) =>
+        expect(() =>
+          validateEnv({ ...demo, SMTP_URL: `smtp://user:pass@${host}:587` }),
+        ).toThrow('DEMO_MODE cannot use an outside mail server'),
+    );
+
+    it.each(['localhost', '127.0.0.1', 'mail', 'mail.railway.internal'])(
+      'accepts the mail server %s',
+      (host) =>
+        expect(
+          validateEnv({ ...demo, SMTP_URL: `smtp://${host}:1025` }).DEMO_MODE,
+        ).toBe(true),
+    );
+  });
+
   it('takes an optional SENTRY_DSN', () => {
     expect(validateEnv(valid).SENTRY_DSN).toBeUndefined();
     expect(() => validateEnv({ ...valid, SENTRY_DSN: 'on' })).toThrow(

@@ -6,6 +6,7 @@ import Messages from "@/components/admin/Messages";
 import Select from "@/components/Select";
 import { useAction } from "@/lib/action";
 import { api } from "@/lib/api";
+import { DEMO } from "@/lib/demo";
 import styles from "../admin.module.css";
 
 const ROLES = {
@@ -59,29 +60,33 @@ export default function Staff() {
       <h1>Add a staff account</h1>
       <Messages done={done} errors={[error]} />
       <div className={`${styles.two} ${styles.side}`}>
-        <form className="box form" onSubmit={submit}>
-          <div className="pair">
-            <Field label="Full name" required autoComplete="off" {...field("fullName")} />
-            <Select label="Role" value={role} onChange={setRole} options={ROLES} />
-            <Field label="Email" type="email" required autoComplete="off" {...field("email")} />
-            <Field
-              label="First password, 6 characters or more"
-              type="password"
-              required
-              minLength={6}
-              autoComplete="new-password"
-              {...field("password")}
-            />
-            <Field label="Phone, optional" type="tel" autoComplete="off" {...field("phoneNumber")} />
-            {role === "Cashier" && (
-              <Field label="Station number" required {...field("stationNumber")} />
-            )}
-            {role === "Admin" && <Field label="Department" required {...field("department")} />}
-          </div>
-          <button type="submit" className="go" disabled={busy}>
-            {busy ? "Adding" : "Add the account"}
-          </button>
-        </form>
+        {DEMO ? (
+          <p className="notice self-start">Adding accounts is switched off in the demo.</p>
+        ) : (
+          <form className="box form" onSubmit={submit}>
+            <div className="pair">
+              <Field label="Full name" required autoComplete="off" {...field("fullName")} />
+              <Select label="Role" value={role} onChange={setRole} options={ROLES} />
+              <Field label="Email" type="email" required autoComplete="off" {...field("email")} />
+              <Field
+                label="First password, 6 characters or more"
+                type="password"
+                required
+                minLength={6}
+                autoComplete="new-password"
+                {...field("password")}
+              />
+              <Field label="Phone, optional" type="tel" autoComplete="off" {...field("phoneNumber")} />
+              {role === "Cashier" && (
+                <Field label="Station number" required {...field("stationNumber")} />
+              )}
+              {role === "Admin" && <Field label="Department" required {...field("department")} />}
+            </div>
+            <button type="submit" className="go" disabled={busy}>
+              {busy ? "Adding" : "Add the account"}
+            </button>
+          </form>
+        )}
         <section className="box">
           <h2>What each role can do</h2>
           <dl className="grid gap-3 [&_dt]:font-bold">

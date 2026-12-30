@@ -15,4 +15,5 @@ Object.assign(process.env, {
   WEB_ORIGIN: 'http://localhost:3000',
   MPESA_MODE: 'simulate',
   SMS_MODE: 'simulate',
+  DEMO_MODE: 'false',
 });

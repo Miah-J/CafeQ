@@ -16,6 +16,8 @@ import { CreateMenuDto, CreateDishDto, UpdateDishDto } from './dto/menus.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { ClosedInDemo } from '../demo/closed-in-demo';
+import { DemoDishGuard } from '../demo/demo-dish.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import { memoryStorage } from 'multer';
@@ -29,6 +31,7 @@ export class MenusController {
   ) {}
 
   @Post()
+  @ClosedInDemo()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('Admin')
   async createMenu(@Body() dto: CreateMenuDto) {
@@ -36,6 +39,7 @@ export class MenusController {
   }
 
   @Post(':menuId/dishes')
+  @ClosedInDemo()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('Admin')
   async addDish(@Param('menuId') menuId: string, @Body() dto: CreateDishDto) {
@@ -43,13 +47,14 @@ export class MenusController {
   }
 
   @Patch('dishes/:dishId')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, DemoDishGuard)
   @Roles('Admin', 'KitchenStaff')
   async editDish(@Param('dishId') dishId: string, @Body() dto: UpdateDishDto) {
     return this.menusService.editDish(dishId, dto);
   }
 
   @Delete('dishes/:dishId')
+  @ClosedInDemo()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('Admin')
   async deleteDish(@Param('dishId') dishId: string) {
@@ -57,6 +62,7 @@ export class MenusController {
   }
 
   @Post(':menuId/publish')
+  @ClosedInDemo()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('Admin')
   async publishMenu(@Param('menuId') menuId: string) {
@@ -64,6 +70,7 @@ export class MenusController {
   }
 
   @Post(':menuId/unpublish')
+  @ClosedInDemo()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('Admin')
   async unpublishMenu(@Param('menuId') menuId: string) {
@@ -91,6 +98,7 @@ export class MenusController {
   }
 
   @Patch(':menuId')
+  @ClosedInDemo()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('Admin')
   async updateMenu(
@@ -101,6 +109,7 @@ export class MenusController {
   }
 
   @Delete(':menuId')
+  @ClosedInDemo()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('Admin')
   async deleteMenu(@Param('menuId') menuId: string) {
@@ -108,6 +117,7 @@ export class MenusController {
   }
 
   @Post('upload-image')
+  @ClosedInDemo()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('Admin')
   @UseInterceptors(

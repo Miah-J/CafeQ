@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import DemoNotice from "@/components/DemoNotice";
+import { DEMO } from "@/lib/demo";
 import "./globals.css";
 
 const funnel = localFont({
@@ -19,7 +21,10 @@ export const viewport: Viewport = { themeColor: "#bfe0ff" };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={funnel.variable} data-scroll-behavior="smooth">
-      <body>{children}</body>
+      <body>
+        {DEMO && <DemoNotice />}
+        {children}
+      </body>
     </html>
   );
 }

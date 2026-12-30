@@ -98,6 +98,8 @@ jobs:
       - run: npx playwright install --with-deps --only-shell chromium
       # Builds both apps and starts its own PostgreSQL and Redis containers.
       - run: npm run test:e2e
+      # The public demo is another build of the web app.
+      - run: npm run test:e2e:demo
       # The report holds a trace of each failed test.
       - uses: actions/upload-artifact@v7
         if: ${{ failure() }}

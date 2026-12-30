@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
@@ -18,16 +20,30 @@ const COMMITTED = ['PENDING', ...PAID];
 
 const LOW_STOCK = 15;
 
+/**
+ * When a connection breaks, the Redis client sends unanswered commands again,
+ * although Redis may have run them. Each change therefore leaves a mark, and
+ * a change whose mark is there is not made twice. The client gives up long
+ * before the marks expire.
+ */
+const MARK_SECONDS = 300;
+const markOf = () => `dish:change:${randomUUID()}`;
+
 /** Takes portions only if enough are left. -1: no counter, -2: too few. */
 const RESERVE = `
+  if redis.call('EXISTS', KEYS[2]) == 1 then
+    return math.max(0, tonumber(redis.call('GET', KEYS[1]) or 0))
+  end
   local current = redis.call('GET', KEYS[1])
   if not current then return -1 end
   if tonumber(current) < tonumber(ARGV[1]) then return -2 end
+  redis.call('SET', KEYS[2], 1, 'EX', ARGV[2])
   return redis.call('DECRBY', KEYS[1], ARGV[1])`;
 
 /** Without a counter there is nothing to add to: it is rebuilt when read. */
 const ADD = `
   if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end
+  if not redis.call('SET', KEYS[2], 1, 'EX', ARGV[2], 'NX') then return -1 end
   return redis.call('INCRBY', KEYS[1], ARGV[1])`;
 
 const keyOf = (dishId: string) => `dish:availability:${dishId}`;
@@ -49,6 +65,8 @@ export class InsufficientPortionsError extends BadRequestException {
  */
 @Injectable()
 export class StockService {
+  private readonly logger = new Logger(StockService.name);
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly redisService: RedisService,
@@ -77,8 +95,18 @@ export class StockService {
 
   async reserve(dishId: string, quantity: number): Promise<number> {
     const redis = this.redisService.getClient();
+    const mark = markOf();
     const reserve = async () =>
-      Number(await redis.eval(RESERVE, 1, keyOf(dishId), quantity));
+      Number(
+        await redis.eval(
+          RESERVE,
+          2,
+          keyOf(dishId),
+          mark,
+          quantity,
+          MARK_SECONDS,
+        ),
+      );
 
     let left = await reserve();
     if (left === -1) {
@@ -161,7 +189,7 @@ export class StockService {
   /** Adds portions back, or new ones, to a dish that is being counted. */
   async add(dishId: string, quantity: number): Promise<void> {
     const redis = this.redisService.getClient();
-    await redis.eval(ADD, 1, keyOf(dishId), quantity);
+    await redis.eval(ADD, 2, keyOf(dishId), markOf(), quantity, MARK_SECONDS);
     await this.syncFlags(dishId);
   }
 
@@ -176,18 +204,27 @@ export class StockService {
   /**
    * Copies "sold out" and "running low" to the dish. The counter is read while
    * the dish is locked, so whoever writes last writes the latest number.
+   *
+   * A failure is only logged. The counter has changed by now, and an error
+   * would tell the caller that it has not. The next change sets the flags.
    */
   private async syncFlags(dishId: string): Promise<void> {
-    await this.dataSource.transaction(async (manager) => {
-      const dish = await manager.findOne(Dish, {
-        where: { id: dishId },
-        lock: { mode: 'pessimistic_write' },
+    try {
+      await this.dataSource.transaction(async (manager) => {
+        const dish = await manager.findOne(Dish, {
+          where: { id: dishId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        const live = await this.redisService.getClient().get(keyOf(dishId));
+        if (!dish || live === null) return;
+        applyStock(dish, Number(live));
+        await manager.save(dish);
       });
-      const live = await this.redisService.getClient().get(keyOf(dishId));
-      if (!dish || live === null) return;
-      applyStock(dish, Number(live));
-      await manager.save(dish);
-    });
+    } catch (error) {
+      this.logger.warn(
+        `Could not update the flags of dish ${dishId}: ${(error as Error).message}`,
+      );
+    }
   }
 
   private async countPortions(

@@ -1,5 +1,6 @@
-// Creates the tables and the sample data. Safe to run again: it adds what is
-// missing and leaves existing accounts, balances and orders alone.
+// Creates the tables and the sample data, or only the tables for a demo. Safe
+// to run again: it adds what is missing and leaves existing accounts, balances
+// and orders alone.
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -46,6 +47,8 @@ async function createTables() {
 
 async function main() {
   await createTables();
+  // The API adds the people and orders of a demo itself.
+  if (process.env.DEMO_MODE === 'true') return;
   run('seed-test-users.js');
   await addStaff();
   run('seed-wallet.js', '--once');

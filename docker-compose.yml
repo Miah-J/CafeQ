@@ -15,6 +15,7 @@
 #   8025  CAFEQ_MAIL_PORT=8125
 #
 # For a public copy behind HTTPS, set CAFEQ_WEB_URL and CAFEQ_API_URL.
+# For a public demo with one-click sign-in, see docs/public-demo.md.
 
 # The api service builds this image, and secrets and setup use it too.
 x-api-image: &api-image ${COMPOSE_PROJECT_NAME}-api
@@ -69,6 +70,8 @@ services:
   setup:
     image: *api-image
     command: node --env-file=/secrets/api.env /app/scripts/setup-database.js
+    environment:
+      DEMO_MODE: &demo-mode ${CAFEQ_DEMO:-false}
     volumes:
       - secrets:/secrets:ro
     depends_on:
@@ -91,6 +94,8 @@ services:
       PUBLIC_API_URL: &api-url ${CAFEQ_API_URL:-http://localhost:${CAFEQ_API_PORT:-3001}}
       MPESA_MODE: simulate
       SMS_MODE: simulate
+      DEMO_MODE: *demo-mode
+      TRUSTED_PROXIES: ${CAFEQ_PROXIES:-0}
     ports:
       - 127.0.0.1:${CAFEQ_API_PORT:-3001}:3001
     volumes:
@@ -114,6 +119,7 @@ services:
       context: ./frontend
       args:
         NEXT_PUBLIC_API_URL: *api-url
+        NEXT_PUBLIC_DEMO_MODE: *demo-mode
     # Checks for a new API address on every start. Without one it takes seconds.
     pull_policy: build
     init: true
