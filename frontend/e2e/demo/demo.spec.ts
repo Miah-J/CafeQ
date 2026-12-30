@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { DESKTOP, PHONE } from "../fixtures";
 
 // The API allows 10 demo sign-ins a minute from one address, and these tests
-// use 8. The student, kitchen and counter are in the journey.
+// use 9. The student, kitchen and counter are in the journey.
 const OTHER_ROLES = [
   { name: "Cashier", path: "/cashier", heading: "New sale" },
   { name: "Admin", path: "/admin", heading: "Overview" },
@@ -105,4 +105,27 @@ test("pages that ask for personal details lead to the demo", async ({ page }) =>
     await expect(page).toHaveURL("/login");
     await expect(page.getByRole("heading", { name: "Try the demo" })).toBeVisible();
   }
+});
+
+test("a visitor who arrives while the API is asleep is signed in once it wakes", async ({ page }) => {
+  let asleep = true;
+  await page.route("**/health/live", (route) =>
+    // Hosts answer with a page of their own while the API starts.
+    asleep ? route.fulfill({ contentType: "text/html", body: "Starting" }) : route.continue(),
+  );
+  let tooEarly = false;
+  page.on("request", (request) => {
+    if (asleep && request.url().endsWith("/demo/sign-in")) tooEarly = true;
+  });
+
+  await page.goto("/login");
+  await expect(notice(page).getByRole("status")).toHaveText(/^Waking up/);
+  await page.getByRole("button", { name: /^Student/ }).click();
+  await expect(page.getByRole("button", { name: /^Student/ })).toBeDisabled();
+
+  asleep = false;
+  await expect(page).toHaveURL("/menu");
+  await expect(page.getByRole("button", { name: "Add Tomato spaghetti" })).toBeVisible();
+  await expect(notice(page).getByRole("status")).toBeEmpty();
+  expect(tooEarly).toBe(false);
 });

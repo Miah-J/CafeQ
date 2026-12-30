@@ -19,3 +19,6 @@
   outline-color: #fff;
   box-shadow: none;
 }
+.notice span:empty {
+  margin-right: -18px;
+}
