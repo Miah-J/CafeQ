@@ -1,0 +1,64 @@
+# The API and databases of the public demo, on Render's free plan. The web app
+# runs on Vercel. See docs/public-demo.md.
+services:
+  - type: web
+    name: cafeq-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    dockerCommand: node /app/scripts/start-demo.js
+    healthCheckPath: /health/ready
+    buildFilter:
+      paths:
+        - backend/**
+        - scripts/**
+        - database/**
+        - render.yaml
+      ignoredPaths:
+        - backend/test/**
+    envVars:
+      - key: PORT
+        value: 3001
+      - key: DEMO_MODE
+        value: "true"
+      - key: MPESA_MODE
+        value: simulate
+      - key: SMS_MODE
+        value: simulate
+      # Cloudflare and two of Render's own.
+      - key: TRUSTED_PROXIES
+        value: 3
+      # Render asks for this one: the web app's address on Vercel.
+      - key: WEB_ORIGIN
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PGCRYPTO_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cafeq-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: cafeq-redis
+          property: connectionString
+
+  - type: keyvalue
+    name: cafeq-redis
+    plan: free
+    region: frankfurt
+    maxmemoryPolicy: noeviction
+    # Only Render's private network can reach it.
+    ipAllowList: []
+
+databases:
+  - name: cafeq-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "17"
+    ipAllowList: []
